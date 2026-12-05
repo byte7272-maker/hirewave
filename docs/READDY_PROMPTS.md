@@ -10162,3 +10162,28 @@ Response shape:
 - "Why does this fit?" on a title-only match → the assistant gives the honest résumé-grounded line, then **offers to open the posting on its source with the link**, not a repeated "fits your background".
 - After the user opens the source and it's captured, the same question gives a description-grounded answer (matching skills + the gap).
 - Spoken locations read "New York", never "N-Y"; no reason is spoken twice.
+
+## P356 — ⚠ SINGLE PURPOSE: three scores (Match / Trust / Readiness) + lead with the recommendation
+
+**Do only this. Change nothing else.** The backend now returns three separate scores and one recommendation on every match. Stop showing a single "87%". `GET /jobs/matches` (each item) and `GET /jobs/{job_id}/fit-brief` now carry:
+- **`recommendation`** ∈ `"apply" | "prep" | "skip" | "verify"` (may be `null`), and **`recommendation_reason`** (a one-line rationale, e.g. *"Strong fit (85) and you're ready (80) — go for it"*).
+- **`score`** = Match (fit, 0–100, already shown), **`trust`** (0–100, may be `null`) with **`trust_signals`** (string list) and **`trust_confidence`** (0–1, may be `null`), **`readiness`** (0–100 **or `null`** when the posting is title-only) with **`readiness_reasons`** (string list).
+
+**A. Match card — three labeled chips, not one percent, led by a recommendation badge.**
+1. Render a **recommendation badge** first (when `recommendation` is present): the verb capitalized — **Apply / Prep / Skip / Verify** — color-coded: `apply` = good/green, `prep` = warn/amber, `verify` = info/blue, `skip` = muted/grey. Tooltip/subline = `recommendation_reason`.
+2. Below it, **three distinct chips**, each labeled: **`Match {score}`**, **`Trust {trust}`**, **`Readiness {readiness}`**. Do **not** average them into one number.
+   - **Readiness `null`** → render the chip as **`Readiness —`** (an em-dash, not `0` or `null`), with a tooltip from `readiness_reasons[0]` ("Open the posting so I can read the real requirements…").
+   - **Trust `null`** → render **`Trust —`**. When `trust_confidence` is present and `< 0.5`, append a small **"low confidence"** hint to the Trust chip (it means "little could be checked", not "it's fine").
+3. If `recommendation` is `null` (e.g. an older cached match), omit the badge and just show the chips; never invent a recommendation client-side.
+
+**B. Assistant answers — speak the recommendation first.**
+- **"Which is my best match?"** (`answer_question`, `slots.topic === "best_match"`): the opening sentence from P353/P354 now gets the **recommendation prepended**. Shape: **"{Apply|Prep|Skip|Verify} — your best match is {title} at {company} ({score}% fit · trust {trust} · ready {readiness}). {recommendation_reason}"** (drop a score term whose value is `null`; render a `null` readiness as "readiness TBD"). The verb leads; the fit % and the P354 reason suffix still follow inside the parenthetical. Run the spoken string through **`POST /api/v1/narration/speakify`** as P355 requires.
+- **"Why does this fit?"** (focused match, fit-brief): **open with the recommendation line** — speak `recommendation_reason` first (e.g. "Prep first — strong fit (72), but readiness is 45, so close the gaps before applying"), **then** the existing grounded "why it fits" (`narrative` / `why_fits`) from P355. The P355 no-JD flow is unchanged (when `needs_jd`, still offer to open the source); if `readiness` is `null`, the recommendation reason already says the requirements aren't visible — don't also fake a readiness number.
+- When `recommendation` is `null`, fall back to the existing P353/P355 behavior (no recommendation prefix).
+
+### Acceptance
+- A match card shows **three labeled scores** (Match / Trust / Readiness) and a recommendation badge, never a single "87%".
+- A title-only match shows **`Readiness —`** (not 0), and its card/answer never states a confident readiness number.
+- "Which is my best match?" opens with **Apply/Prep/Skip/Verify**, then the name + the three scores + the reason; a `null` score term is dropped, not spoken as "null".
+- "Why does this fit?" opens with the recommendation reason, then the grounded why; the P355 no-JD source offer still fires when `needs_jd` is true.
+- Low `trust_confidence` surfaces a "low confidence" hint; a `null` recommendation shows the chips with no invented badge.
