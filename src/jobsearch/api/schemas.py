@@ -11,6 +11,7 @@ from jobsearch.engines.generation import Tone
 from jobsearch.models import (
     Application,
     ApplicationStatus,
+    AttributedLine,
     CoverLetterData,
     EvidenceItem,
     EvidenceKind,
@@ -1739,6 +1740,9 @@ class FitBriefOut(BaseModel):
     recommendation_reason: str = ""
     summary: str                     # one friendly line ("A solid 68/100 fit — …")
     narrative: str                   # grounded paragraph (how you qualify for THIS role)
+    #: A2.4 — the narrative split into per-sentence AttributedLines, each tagged sourced /
+    #: needs_check / proposed against the user's Evidence Vault (empty when the vault is empty).
+    attributed_narrative: list[AttributedLine] = []
     why_fits: list[str] = []         # concrete positives (skill overlap, salary, …)
     gaps: list[str] = []             # requirements not yet surfaced
     what_to_tailor: list[str] = []   # actionable tailoring moves

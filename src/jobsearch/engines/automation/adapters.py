@@ -20,7 +20,15 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Optional
 
-from jobsearch.models import Application, CoverLetter, JobPosting, Resume, User, UserProfile
+from jobsearch.models import (
+    Application,
+    AttributedLine,
+    CoverLetter,
+    JobPosting,
+    Resume,
+    User,
+    UserProfile,
+)
 
 
 @dataclass
@@ -36,6 +44,13 @@ class ApplicationContext:
     applicant: Optional[User] = None
     #: Decrypted OAuth access token for the destination, if applicable.
     access_token: Optional[str] = None
+    #: A2.4 — the attributed claims this submission carries (answers / tailored lines).
+    #: Only consulted for a DELEGATED submission (see ``delegated``).
+    claims: list[AttributedLine] = field(default_factory=list)
+    #: True when the agent is submitting UNATTENDED (an A3 delegation rule firing), with
+    #: no human in the loop at that instant. A delegated submission may use only ``sourced``
+    #: claims; any ``proposed`` / ``needs_check`` claim forces it out of the auto path.
+    delegated: bool = False
     extra: dict = field(default_factory=dict)
 
 

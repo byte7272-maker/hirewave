@@ -105,6 +105,24 @@ class AutomationEngine:
         if ctx.cover_letter is not None and not ctx.cover_letter.approved:
             raise ApprovalRequiredError("cover letter must be user-approved before submission")
 
+        # 1b. The A2.4 hard wall: a DELEGATED (unattended) submission may use only `sourced`
+        # claims. Any proposed/needs_check claim forces this application out of the auto path
+        # and into the approval queue — the agent never silently submits an unverified claim.
+        if ctx.delegated:
+            from jobsearch.engines.evidence.citation import unsourced_claims
+
+            held = unsourced_claims(ctx.claims)
+            if held:
+                app.record_event("held_unsourced_claims", count=len(held))
+                return SubmissionResult(
+                    success=False,
+                    platform=(self.select_adapter(ctx).platform if self.select_adapter(ctx) else ""),
+                    requires_manual=True,
+                    message=(f"Held for your approval: {len(held)} claim(s) aren't backed by "
+                             "verified evidence yet. A delegated submission uses only verified "
+                             "facts — review and accept them to send."),
+                )
+
         # 2. Adapter selection.
         adapter = self.select_adapter(ctx)
         if adapter is None:

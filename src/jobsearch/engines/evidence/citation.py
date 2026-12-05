@@ -92,6 +92,43 @@ def verify_line(line_text: str, cite_ids: Iterable, by_id: dict) -> AttributedLi
     return out
 
 
+def _item_blob(it: EvidenceItem) -> str:
+    return " ".join(x for x in (it.text, it.skill_name, it.company, it.title, it.credential) if x)
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split a paragraph into sentence-ish lines for per-line attribution."""
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if s.strip()]
+
+
+def attribute_lines(
+    lines: Iterable[str], candidates: Iterable[EvidenceItem], *, k: int = 3
+) -> list[AttributedLine]:
+    """Post-hoc attribution: for each generated line, cite the vault items it most overlaps
+    with, then run :func:`verify_line`. The server decides grounding from the content — it
+    never trusts the model to self-cite — so every line gets an honest status even for a
+    deterministic (no-LLM) generation."""
+    cands = list(candidates)
+    out: list[AttributedLine] = []
+    for text in lines:
+        ranked = sorted(cands, key=lambda it: _token_overlap(text, _item_blob(it)), reverse=True)
+        chosen = [it for it in ranked if _token_overlap(text, _item_blob(it)) >= _RELATED_MIN][:k]
+        by_id = {it.id: it for it in chosen}
+        out.append(verify_line(text, list(by_id.keys()), by_id))
+    return out
+
+
+def unsourced_claims(claims: Iterable[AttributedLine]) -> list[AttributedLine]:
+    """Claims that are NOT ``sourced`` (i.e. ``proposed`` or ``needs_check``) — the ones a
+    delegated, unattended submission must never send."""
+    return [c for c in claims if c.status != "sourced"]
+
+
+def all_sourced(claims: Iterable[AttributedLine]) -> bool:
+    """True when every claim is ``sourced`` — the precondition for a delegated auto-submit."""
+    return not unsourced_claims(claims)
+
+
 def accept_line(
     engine, user_id: str, line: AttributedLine, *,
     kind: EvidenceKind = EvidenceKind.accomplishment,

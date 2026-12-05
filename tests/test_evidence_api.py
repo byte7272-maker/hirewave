@@ -109,3 +109,23 @@ def test_missing_item_is_404():
 def test_requires_auth():
     c, _ = _client()
     assert c.get("/api/v1/evidence").status_code in (401, 403)
+
+
+def test_fit_brief_carries_attributed_narrative():
+    # A2.4 wiring: the fit-brief exposes attributed_narrative; with a populated vault the
+    # narrative sentences come back as AttributedLines (status present on each).
+    c, _ = _client()
+    h = _register(c, "fb@demo.com")
+    c.put("/api/v1/users/me", headers=h, json={"skills": ["Python", "FastAPI", "PostgreSQL"]})
+    job = {"source_platform": "linkedin", "title": "Senior Backend Engineer", "company": "Globex",
+           "description": "Python FastAPI PostgreSQL AWS 6+ years",
+           "requirements": ["Python", "FastAPI", "PostgreSQL"], "url": "https://x/1"}
+    c.post("/api/v1/jobs/ingest", headers=h, json={"jobs": [job]})
+    jid = c.get("/api/v1/jobs/matches", headers=h).json()[0]["job_id"]
+    md = (b"**F**\n## Experience\n**Backend Engineer at Globex** (2019 - Present)\n"
+          b"- Built Python FastAPI services on PostgreSQL\n## Skills\nPython, FastAPI, PostgreSQL")
+    c.post("/api/v1/resumes/upload", headers=h, files={"file": ("r.md", md, "text/markdown")})
+
+    fb = c.get(f"/api/v1/jobs/{jid}/fit-brief", headers=h).json()
+    assert "attributed_narrative" in fb
+    assert all(ln["status"] in ("sourced", "needs_check", "proposed") for ln in fb["attributed_narrative"])

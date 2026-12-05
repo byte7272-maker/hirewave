@@ -853,6 +853,22 @@ def fit_brief(job_id: str, state: StateDep, user: CurrentUser) -> FitBriefOut:
     tr = trust_score(job, v)
     rec = recommend(score, rd.score, tr.score, trust_confidence=tr.confidence)
 
+    # A2.4 — attribute each sentence of the narrative against the user's Evidence Vault, so
+    # the client can show which claims are backed by verified evidence (sourced), drawn from
+    # unverified evidence (needs_check), or an ungrounded AI draft (proposed). Empty vault →
+    # no attribution (the feature lights up as the user builds their vault).
+    attributed_narrative: list = []
+    if narrative:
+        try:
+            from jobsearch.engines.evidence.citation import (
+                attribute_lines, retrieve_evidence, split_sentences)
+            vault = state.evidence.find(user_id=user.id)
+            if vault:
+                cands = retrieve_evidence(vault, job, k=24)
+                attributed_narrative = attribute_lines(split_sentences(narrative), cands)
+        except Exception:  # noqa: BLE001 - attribution is additive; never block the brief
+            attributed_narrative = []
+
     summary = f"{job.title} at {job.company} looks like {lead} {score}/100 fit."
 
     resume_opts = [
@@ -900,7 +916,7 @@ def fit_brief(job_id: str, state: StateDep, user: CurrentUser) -> FitBriefOut:
         readiness=rd.score, readiness_reasons=rd.reasons,
         trust=tr.score, trust_signals=tr.signals, trust_confidence=tr.confidence,
         recommendation=rec.action, recommendation_reason=rec.reason,
-        summary=summary, narrative=narrative,
+        summary=summary, narrative=narrative, attributed_narrative=attributed_narrative,
         why_fits=why_fits, gaps=gaps[:6], what_to_tailor=what_to_tailor,
         recommended_resume=recommended_resume,
         recommended_cover_letter=recommended_cover_letter,

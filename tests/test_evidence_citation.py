@@ -11,7 +11,10 @@ from __future__ import annotations
 from jobsearch.engines.evidence import (
     EvidenceEngine,
     accept_line,
+    all_sourced,
+    attribute_lines,
     retrieve_evidence,
+    unsourced_claims,
     verify_line,
 )
 from jobsearch.models import AttributedLine, EvidenceItem, EvidenceKind, Figure, JobPosting
@@ -88,3 +91,28 @@ def test_retrieve_ranks_verified_and_quantified_first():
     # both verified ahead of the unverified; the quantified verified one leads
     assert ranked[0] is ver_fig
     assert ranked.index(ver_plain) < ranked.index(unver)
+
+
+def test_attribute_lines_tags_each_line_by_its_best_match():
+    verified = _item("Reduced infrastructure costs 27% at Globex", verified=True,
+                     figures=[Figure(value="27%", unit="percent")])
+    unverified = _item("Mentored five junior engineers", verified=False)
+    lines = [
+        "You reduced infrastructure costs 27% in your last role",   # -> sourced (verified)
+        "You mentored junior engineers on the team",                 # -> needs_check (unverified)
+        "You are a visionary thought leader",                        # -> proposed (no match)
+    ]
+    out = attribute_lines(lines, [verified, unverified])
+    assert out[0].status == "sourced" and out[0].evidence_ids == [verified.id]
+    assert out[1].status == "needs_check"
+    assert out[2].status == "proposed"
+
+
+def test_sourced_predicates():
+    srcd = verify_line("x", [], {})      # proposed
+    s = _item("Shipped the billing service", verified=True)
+    good = verify_line("Shipped the billing service", [1], {1: s})  # sourced
+    assert good.status == "sourced" and srcd.status == "proposed"
+    assert all_sourced([good]) is True
+    assert all_sourced([good, srcd]) is False
+    assert unsourced_claims([good, srcd]) == [srcd]

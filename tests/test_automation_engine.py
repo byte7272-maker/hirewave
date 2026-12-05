@@ -61,3 +61,42 @@ def test_no_adapter_produces_manual_fallback(profile, unrelated_job):
     ctx.job.company_domain = ""  # so EmailAdapter also declines
     with pytest.raises(Exception):
         engine.submit(ctx)
+
+
+# --- A2.4 hard wall: a delegated submit may use only `sourced` claims --------
+def test_delegated_submit_held_when_a_claim_is_unsourced(profile, matching_job):
+    from jobsearch.models import AttributedLine
+    engine = AutomationEngine()
+    ctx = _ctx(profile, matching_job, approved=True)
+    ctx.delegated = True
+    ctx.claims = [
+        AttributedLine(text="Led the platform team", status="sourced"),
+        AttributedLine(text="Fluent in Mandarin", status="proposed"),  # not backed
+    ]
+    result = engine.submit(ctx)
+    assert result.success is False and result.requires_manual is True
+    assert "approval" in result.message.lower()
+    # It never reached the adapter → not marked submitted; the hold is audited.
+    assert ctx.application.status != ApplicationStatus.SUBMITTED
+    assert any(e["action"] == "held_unsourced_claims" for e in ctx.application.audit_trail)
+
+
+def test_delegated_submit_proceeds_when_all_claims_sourced(profile, matching_job):
+    from jobsearch.models import AttributedLine
+    engine = AutomationEngine()
+    ctx = _ctx(profile, matching_job, approved=True)
+    ctx.delegated = True
+    ctx.claims = [AttributedLine(text="Led the platform team", status="sourced")]
+    result = engine.submit(ctx)
+    assert result.success is True and ctx.application.status == ApplicationStatus.SUBMITTED
+
+
+def test_attended_submit_ignores_claim_status(profile, matching_job):
+    # A human-present (non-delegated) submit is unaffected by claim status — the wall is
+    # only for unattended delegation.
+    from jobsearch.models import AttributedLine
+    engine = AutomationEngine()
+    ctx = _ctx(profile, matching_job, approved=True)
+    ctx.claims = [AttributedLine(text="whatever", status="proposed")]
+    result = engine.submit(ctx)
+    assert result.success is True
