@@ -142,8 +142,94 @@ class EvidenceSyncResult:
 class EvidenceEngine:
     """Extract + upsert evidence from the candidate's documents, preserving verifications."""
 
+    #: The order kinds are presented in the vault (most load-bearing first).
+    _KIND_ORDER = [
+        EvidenceKind.employment, EvidenceKind.accomplishment, EvidenceKind.project,
+        EvidenceKind.skill, EvidenceKind.certification, EvidenceKind.education,
+        EvidenceKind.star_story, EvidenceKind.screening_answer, EvidenceKind.preference,
+    ]
+
     def __init__(self, repo: Repository[EvidenceItem]) -> None:
         self.evidence = repo
+
+    # -- vault CRUD (A2.3) -------------------------------------------------
+    def list_for(self, user_id: str) -> list[EvidenceItem]:
+        return self.evidence.find(user_id=user_id)
+
+    def grouped(self, user_id: str) -> list[tuple[EvidenceKind, list[EvidenceItem]]]:
+        """Items grouped by kind (in a stable presentation order), verified first within
+        each group, then freshest. Empty groups are omitted."""
+        items = self.list_for(user_id)
+        buckets: dict[EvidenceKind, list[EvidenceItem]] = {}
+        for it in items:
+            buckets.setdefault(it.kind, []).append(it)
+        out: list[tuple[EvidenceKind, list[EvidenceItem]]] = []
+        for kind in self._KIND_ORDER:
+            group = buckets.get(kind)
+            if not group:
+                continue
+            # Stable sort, lowest priority first: newest-updated, then verified & live on top.
+            group.sort(key=lambda i: i.updated_at, reverse=True)
+            group.sort(key=lambda i: (not i.verified, i.origin_stale))
+            out.append((kind, group))
+        return out
+
+    def get_owned(self, item_id: str, user_id: str) -> Optional[EvidenceItem]:
+        """The item if it exists AND belongs to the user; else None. Distinguishing
+        not-found from not-owned (403 vs 404) is the caller's job via :meth:`get_any`."""
+        it = self.evidence.get(item_id)
+        return it if (it is not None and it.user_id == user_id) else None
+
+    def get_any(self, item_id: str) -> Optional[EvidenceItem]:
+        return self.evidence.get(item_id)
+
+    def add_manual(
+        self, user_id: str, *, kind: EvidenceKind, text: str = "",
+        figures: Optional[list[Figure]] = None, verified: bool = True, **structured,
+    ) -> EvidenceItem:
+        """Add an item the user typed themselves. A manual add IS the user's own statement,
+        so it defaults to verified (``user_attested``) — the same "approval is verification"
+        rule A2.4 relies on; pass ``verified=False`` to stage it instead."""
+        item = EvidenceItem(
+            user_id=user_id, kind=kind, text=text, figures=list(figures or []),
+            source=EvidenceSource.user_attested if verified else EvidenceSource.manual,
+            **{k: v for k, v in structured.items() if v},
+        )
+        if verified:
+            item.mark_verified()
+        item.with_fingerprint()
+        self.evidence.add(item)
+        return item
+
+    def edit(self, item: EvidenceItem, patch: dict) -> EvidenceItem:
+        """Apply a partial edit (only the provided fields). Editing an identity field
+        recomputes the fingerprint; toggling ``verified`` stamps/clears ``verified_at``."""
+        identity_fields = {"text", "company", "title", "skill_name", "credential",
+                           "issuer", "question"}
+        touched_identity = False
+        for field_name in ("text", "company", "title", "start", "end", "skill_name",
+                            "credential", "issuer", "question"):
+            if field_name in patch and patch[field_name] is not None:
+                setattr(item, field_name, patch[field_name])
+                if field_name in identity_fields:
+                    touched_identity = True
+        if patch.get("figures") is not None:
+            item.figures = [f if isinstance(f, Figure) else Figure(**f) for f in patch["figures"]]
+        if "verified" in patch and patch["verified"] is not None:
+            if patch["verified"]:
+                item.mark_verified()
+            else:
+                item.verified = False
+                item.verified_at = None
+                item.verified_by = ""
+        if touched_identity:
+            item.with_fingerprint()
+        item.updated_at = utcnow().isoformat()
+        self.evidence.add(item)
+        return item
+
+    def delete(self, item_id: str) -> bool:
+        return self.evidence.delete(item_id)
 
     # -- public ------------------------------------------------------------
     def sync_from_resume(self, user_id: str, resume, *, profile=None) -> EvidenceSyncResult:

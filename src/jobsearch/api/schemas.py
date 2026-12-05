@@ -12,6 +12,9 @@ from jobsearch.models import (
     Application,
     ApplicationStatus,
     CoverLetterData,
+    EvidenceItem,
+    EvidenceKind,
+    Figure,
     JobPosting,
     ResumeData,
     ResumeFormat,
@@ -1779,3 +1782,52 @@ class ReasoningRequest(BaseModel):
     actions: list[str] = Field(default_factory=list)  # a multi-step plan
     subject: str = ""           # the company/role/bullet the action is about
     goal: str = ""              # the user's stated goal, to frame the benefit
+
+
+# --- Career Evidence Vault (A2.3) -------------------------------------------
+class EvidenceCreate(BaseModel):
+    """Add a fact to the vault by hand. A manual add is the user's own statement, so it
+    defaults to verified (pass ``verified=false`` to stage it unconfirmed)."""
+
+    kind: EvidenceKind
+    text: str = ""
+    figures: list[Figure] = Field(default_factory=list)
+    company: str = ""
+    title: str = ""
+    start: str = ""
+    end: str = ""
+    skill_name: str = ""
+    credential: str = ""
+    issuer: str = ""
+    question: str = ""
+    verified: bool = True
+
+
+class EvidenceUpdate(BaseModel):
+    """Edit a vault item and/or toggle its verification. Only the fields sent are changed."""
+
+    text: Optional[str] = None
+    figures: Optional[list[Figure]] = None
+    company: Optional[str] = None
+    title: Optional[str] = None
+    start: Optional[str] = None
+    end: Optional[str] = None
+    skill_name: Optional[str] = None
+    credential: Optional[str] = None
+    issuer: Optional[str] = None
+    question: Optional[str] = None
+    verified: Optional[bool] = None
+
+
+class EvidenceGroupOut(BaseModel):
+    kind: str
+    label: str
+    items: list[EvidenceItem]
+
+
+class EvidenceVaultOut(BaseModel):
+    """The vault grouped by kind (verified first within each group), with headline counts."""
+
+    groups: list[EvidenceGroupOut] = Field(default_factory=list)
+    total: int = 0
+    verified: int = 0
