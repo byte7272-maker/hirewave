@@ -4,11 +4,35 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import Field
 
 from jobsearch.models.common import DomainModel, new_id, utcnow
+
+
+class AttributedLine(DomainModel):
+    """A generated line with its provenance (A2.4). Every line the AI writes carries the
+    vault item(s) it cites and a server-assigned ``status``:
+
+    * ``sourced`` — cites ≥1 verified or user-attested item and reads as related; figures
+      check out. The ONLY status a delegated auto-submit may use.
+    * ``needs_check`` — cites only *unverified* evidence; usable in a draft, one tap to confirm.
+    * ``proposed`` — an AI draft not yet backed by a fact; shown with Accept / Edit / Discard.
+      Accepting it (or the user stating the fact) mints a ``user_attested`` item → ``sourced``.
+
+    The status is set by the deterministic server-side pass (``verify_line``), never by the
+    prompt — the guard protects against the *AI* inventing facts, never against the *user*
+    choosing how to represent their own. ``unsourced_figures`` surfaces any number the AI
+    introduced without a cited source as a transparency nudge (flagged, never silently
+    submitted and never hard-blocked for the user)."""
+
+    text: str = ""
+    evidence_ids: list[str] = Field(default_factory=list)
+    status: Literal["sourced", "needs_check", "proposed"] = "proposed"
+    figures_used: list[str] = Field(default_factory=list)
+    unsourced_figures: list[str] = Field(default_factory=list)
+    note: str = ""
 
 
 class ResumeFormat(str, Enum):

@@ -231,6 +231,16 @@ class EvidenceEngine:
     def delete(self, item_id: str) -> bool:
         return self.evidence.delete(item_id)
 
+    def attest(
+        self, user_id: str, text: str, *, kind: EvidenceKind = EvidenceKind.accomplishment,
+        figures: Optional[list[Figure]] = None, **structured,
+    ) -> EvidenceItem:
+        """Mint a verified ``user_attested`` item from a user statement or an approved line
+        (A2.4). This is the user making something true about their own history — approval is
+        the verification — so the item is ``verified=true`` from birth."""
+        return self.add_manual(user_id, kind=kind, text=text, figures=figures,
+                               verified=True, **structured)
+
     # -- public ------------------------------------------------------------
     def sync_from_resume(self, user_id: str, resume, *, profile=None) -> EvidenceSyncResult:
         """Extract evidence from a résumé (and, if given, the profile's stated preferences)

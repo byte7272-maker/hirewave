@@ -7,6 +7,7 @@ maps them to PostgreSQL / MongoDB rows; the engines operate on them directly.
 from jobsearch.models.application import Application, ApplicationStatus
 from jobsearch.models.common import new_id, utcnow
 from jobsearch.models.document import (
+    AttributedLine,
     CoverLetter,
     CoverLetterReview,
     CoverLetterRevision,
@@ -214,6 +215,7 @@ __all__ = [
     "ResumeFormat",
     "GrowthRecommendation",
     "StrengthenPlan",
+    "AttributedLine",
     "ResumeReview",
     "ResumeRevision",
     "ResumeSource",
