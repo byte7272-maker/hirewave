@@ -10187,3 +10187,25 @@ Response shape:
 - "Which is my best match?" opens with **Apply/Prep/Skip/Verify**, then the name + the three scores + the reason; a `null` score term is dropped, not spoken as "null".
 - "Why does this fit?" opens with the recommendation reason, then the grounded why; the P355 no-JD source offer still fires when `needs_jd` is true.
 - Low `trust_confidence` surfaces a "low confidence" hint; a `null` recommendation shows the chips with no invented badge.
+
+## P357 — ⚠ SINGLE PURPOSE: the Career Evidence Vault surface + traceability chips
+
+**Do only this. Change nothing else.** A new backend, the Career Evidence Vault, stores the candidate's real facts (auto-extracted from their résumé, plus anything they add), each with a verification state. Build the Vault screen and the per-line source chips.
+
+**A. The Vault screen.** `GET /api/v1/evidence` returns `{groups: [{kind, label, items: [EvidenceItem]}], total, verified}`, already grouped by kind (verified first within each group). Each `EvidenceItem` has: `id`, `kind`, `source` (`resume` | `manual` | `user_attested` | …), `text`, `figures: [{value, unit, label}]`, `verified: bool`, `verified_at`, the sparse structured fields (`company`, `title`, `skill_name`, `credential`, `issuer`), and `origin_stale: bool`.
+1. Render one **section per group** using `label` as the header (e.g. "Work history", "Accomplishments", "Skills"), with a top summary "`{verified}` of `{total}` verified".
+2. Each item is a row showing its `text` (or the structured fields for employment/education), its `figures` as small chips, and a **verification control**: a verified item shows a "✓ Verified" badge; an unverified one shows a one-tap **"Confirm"** button. Confirm → `PATCH /api/v1/evidence/{id}` `{verified:true}`; un-verify the same way with `{verified:false}`.
+3. **Edit** a row (text/figures) → `PATCH /api/v1/evidence/{id}` with the changed fields. **Add** a fact → `POST /api/v1/evidence` `{kind, text, …}` (defaults to verified — it's the user's own statement). **Remove** → `DELETE /api/v1/evidence/{id}`.
+4. An item with **`origin_stale:true`** (a role/bullet no longer in the latest résumé) renders muted with a "No longer in your résumé — keep or remove?" affordance. Never auto-delete it.
+
+**B. Traceability chips on generated lines.** When a generated document line arrives as an **`AttributedLine`** (`{text, evidence_ids, status, figures_used, unsourced_figures, note}`), render a small chip after the line keyed on `status`:
+- **`sourced`** → "✓ from your evidence" (tappable → opens the cited item(s) by `evidence_ids` in the Vault). This is the only status an unattended auto-submit will use.
+- **`needs_check`** → "⚠ from unverified evidence · Confirm" (tap → verifies the cited item, flipping the line to sourced).
+- **`proposed`** → "AI draft" with **Accept / Edit / Discard**. Accept mints a verified fact and the line becomes sourced. Never show a proposed line as an established fact.
+- If **`unsourced_figures`** is non-empty, show the `note` ("confirm figure 40%?") as a gentle inline nudge next to the chip — never block the line.
+
+### Acceptance
+- The Vault screen lists facts grouped by kind, verified first, and a user can confirm/edit/add/remove an item in a couple of taps; the counts update.
+- A stale item is shown muted with keep/remove, never silently dropped.
+- A generated line shows its source + verification state; a `sourced` chip opens the cited evidence; a `proposed` line offers Accept/Edit/Discard; an unsourced figure shows a confirm nudge, not a block.
+- (Part B activates once the generation endpoints return `AttributedLine`s — A2.4 wiring; Part A is live now against `/evidence`.)
