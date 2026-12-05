@@ -184,6 +184,19 @@ class MatchOut(BaseModel):
     matching_skills: list[str]
     gap_skills: list[str]
     authenticity_score: Optional[int] = None
+    #: A1 — Readiness: how prepared the user is to COMPETE for this role (0-100). None when
+    #: the posting is title-only and can't be assessed; ``readiness_reasons`` explain it.
+    readiness: Optional[int] = None
+    readiness_reasons: list[str] = Field(default_factory=list)
+    #: A1 — Trust: whether the opportunity is real (0-100), the signals that fired, and a
+    #: confidence in [0,1] (how much could actually be checked). Never shown as certainty.
+    trust: Optional[int] = None
+    trust_signals: list[str] = Field(default_factory=list)
+    trust_confidence: Optional[float] = None
+    #: A1 — the single call that sits on top of the three scores: apply | prep | skip |
+    #: verify, with a one-line rationale naming the dimension that decided it.
+    recommendation: Optional[str] = None
+    recommendation_reason: str = ""
     #: Direct link to the posting (e.g. the LinkedIn URL) so the user can open it.
     url: str = ""
     location: str = ""
@@ -1710,6 +1723,17 @@ class FitBriefOut(BaseModel):
     company: str
     score: int                       # 0-100, the best of the user's résumés vs this job
     verdict: str                     # strong | solid | moderate | stretch
+    #: A1 — the two companion scores beside Match. Readiness is None when the posting is
+    #: title-only (can't be assessed); Trust always resolves, with its signals + confidence.
+    readiness: Optional[int] = None
+    readiness_reasons: list[str] = []
+    trust: Optional[int] = None
+    trust_signals: list[str] = []
+    trust_confidence: Optional[float] = None
+    #: A1 — the single apply | prep | skip | verify call + its one-line rationale. The
+    #: assistant leads with this before reciting the numbers.
+    recommendation: Optional[str] = None
+    recommendation_reason: str = ""
     summary: str                     # one friendly line ("A solid 68/100 fit — …")
     narrative: str                   # grounded paragraph (how you qualify for THIS role)
     why_fits: list[str] = []         # concrete positives (skill overlap, salary, …)

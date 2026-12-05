@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from jobsearch.models import JobPosting, UserProfile
+from jobsearch.models import JobPosting, UserProfile, VerificationResult
 
 _SENIORITY_RANK = {
     "intern": 0,
@@ -368,3 +368,257 @@ def recency_fit(job: JobPosting) -> float:
     if age >= 90:
         return 0.15
     return round(1.0 - 0.85 * (age - 3) / 87, 3)
+
+
+# ---------------------------------------------------------------------------
+# A1.1 — Readiness: how prepared the candidate is to COMPETE for this role.
+#
+# Distinct from Match (how well you fit) and Trust (is it real): readiness reads
+# requirement coverage, the number/severity of gaps, and the strength of the
+# evidence the user can draw on. It is None — honest uncertainty, not a confident
+# number — when the posting has no real description to assess against (title-only).
+# ``evidence_strength`` is a 0-1 hook: 0.5 today when the user has a résumé to tailor
+# from, later driven by the A2 Evidence Vault's verified-fact strength.
+# ---------------------------------------------------------------------------
+
+#: A requirement phrase that reads as HARD (a missing one weighs more in the gap penalty).
+_HARD_REQ = re.compile(r"\b(required|require[ds]?|must|minimum|at least|years?)\b", re.I)
+
+
+def _gap_severity(gap: str) -> float:
+    return 1.6 if _HARD_REQ.search(gap or "") else 1.0
+
+
+@dataclass
+class ReadinessResult:
+    """How ready the candidate is to compete for THIS role. ``score`` is None when the
+    posting is title-only and can't be assessed; every point of the score has a reason."""
+
+    score: Optional[int]  # 0-100, or None when unassessable
+    reasons: list[str] = field(default_factory=list)
+    coverage: float = 0.0  # 0-1 fraction of listed requirements covered
+    assessable: bool = True
+
+
+def readiness_score(
+    result: "MatchResult", job: JobPosting, *, evidence_strength: float = 0.0
+) -> ReadinessResult:
+    """Readiness 0-100 from requirement coverage − gap penalty + evidence bonus.
+
+    Returns ``score=None`` when the posting has no real description/requirements to judge
+    (a title-only placeholder), so the assistant says "open the posting" instead of
+    inventing a confident number — consistent with the no-JD fit-brief flow."""
+    reqs = [r.strip() for r in (job.requirements or []) if r.strip()]
+    desc = (job.description or "").strip()
+    if not _has_real_jd(desc, reqs):
+        return ReadinessResult(
+            score=None,
+            assessable=False,
+            coverage=0.0,
+            reasons=["Open the posting so I can read the real requirements and assess how ready you are"],
+        )
+
+    matching = list(result.matching_skills or [])
+    gaps = list(result.gap_skills or [])
+    if reqs:
+        covered = max(0, len(reqs) - len(gaps))
+        coverage = covered / len(reqs)
+    else:
+        # A real description but no structured requirements — lean on the skills signal.
+        coverage = max(0.0, min(1.0, result.breakdown.skills))
+        covered = round(coverage * max(1, len(reqs) or len(matching) or 1))
+
+    gap_penalty = min(45.0, 8.0 * sum(_gap_severity(g) for g in gaps))
+    bonus = 10.0 * max(0.0, min(1.0, evidence_strength))
+    score = int(round(max(0.0, min(100.0, 100.0 * coverage - gap_penalty + bonus))))
+
+    reasons: list[str] = []
+    if reqs:
+        reasons.append(f"Covers {covered} of {len(reqs)} listed requirements")
+    if matching:
+        names = ", ".join(matching[:3])
+        reasons.append("You bring " + names + (f" +{len(matching) - 3} more" if len(matching) > 3 else ""))
+    if gaps:
+        names = ", ".join(gaps[:3])
+        reasons.append("Gaps to close: " + names + (f" +{len(gaps) - 3} more" if len(gaps) > 3 else ""))
+    if evidence_strength > 0:
+        reasons.append("You have a résumé on file to tailor from")
+    return ReadinessResult(score=score, reasons=reasons, coverage=round(coverage, 3), assessable=True)
+
+
+# ---------------------------------------------------------------------------
+# A1.2 — Trust: is the opportunity real? A named score built on the authenticity
+# signal (scam / urgency / vague / implausible-pay / domain, already encoded there)
+# plus provenance signals the authenticity engine doesn't cover: cross-board
+# duplication, staleness, and an unreachable source page. Reported WITH the signals
+# that fired and a confidence (how much we could actually check) — never as certainty.
+# ---------------------------------------------------------------------------
+
+#: Human labels for the authenticity flags when surfaced as trust signals.
+_TRUST_FLAG_LABELS = {
+    "known_scam_source": "Flagged as a known scam source",
+    "young_domain": "Company domain is very new",
+    "unverified_company": "No verifiable company domain",
+    "high_posting_velocity": "Source is posting an unusual number of roles",
+    "implausible_salary": "Pay looks implausible for the role",
+    "urgency_language": "Uses high-pressure urgency language",
+    "vague_requirements": "Requirements are unusually vague",
+    "excessive_promises": "Makes exaggerated income promises",
+    "contact_off_platform": "Pushes contact off-platform",
+}
+
+#: A posting older than this (days) is treated as possibly stale/already-filled.
+_TRUST_STALE_DAYS = 45
+
+
+@dataclass
+class TrustResult:
+    """Whether an opportunity is real, as a 0-100 score plus the signals that fired and a
+    confidence in [0,1] (how much could actually be checked). Never shown as certainty."""
+
+    score: int
+    signals: list[str] = field(default_factory=list)  # human-readable, for the user
+    flags: list[str] = field(default_factory=list)  # machine keys, for logic/tests
+    confidence: float = 0.0
+
+
+def trust_score(
+    job: JobPosting,
+    verification: Optional[VerificationResult] = None,
+    *,
+    stale_days: int = _TRUST_STALE_DAYS,
+) -> TrustResult:
+    """Trust 0-100 for a posting. Starts from the authenticity score (or 100 when none is
+    available yet) and subtracts provenance penalties, surfacing each as a named signal."""
+    score = int(verification.authenticity_score) if verification is not None else 100
+    signals: list[str] = []
+    flags: list[str] = []
+
+    for f in getattr(verification, "flags", None) or []:
+        key = getattr(f, "value", str(f))
+        flags.append(key)
+        signals.append(_TRUST_FLAG_LABELS.get(key, key.replace("_", " ")))
+
+    # Cross-board duplication — the same opening re-posted elsewhere. Mild: common and
+    # often legitimate, but worth noting so a "seen it everywhere" posting reads honestly.
+    if job.cross_posting_ids:
+        score -= 8
+        flags.append("cross_posting")
+        signals.append("Also appears on other boards (same opening cross-posted)")
+
+    # Staleness — an old posting may already be filled. Heuristic in v1 (a real re-check
+    # of the source is Phase B); scales mildly with age past the threshold.
+    age = job.age_days
+    if age is not None and age >= stale_days:
+        score -= min(20, 5 + ((age - stale_days) // 15) * 5)
+        flags.append("stale")
+        signals.append(f"Posted {age} days ago — may already be filled")
+
+    # Source page couldn't be reached to confirm the posting is live (JD fetch parked).
+    if getattr(job, "jd_blocked", False):
+        score -= 6
+        flags.append("source_unreachable")
+        signals.append("The source page couldn't be reached to confirm it's still live")
+
+    score = max(0, min(100, score))
+
+    # Confidence: how many independent facts we could actually check. Low confidence means
+    # "we don't have much to go on", NOT "it's fine" — surfaced alongside the score.
+    known = sum((
+        bool((job.company_domain or "").strip()),
+        bool((job.url or "").startswith("http")),
+        age is not None,
+        job.salary_range is not None,
+    ))
+    return TrustResult(score=score, signals=signals, flags=flags, confidence=round(known / 4.0, 2))
+
+
+# ---------------------------------------------------------------------------
+# A1.3 — The single recommendation: one call on top of the three scores.
+#
+# Match (fit), Readiness (prepared), Trust (real) stay separate numbers; this
+# collapses them into a decision — apply | prep | skip | verify — with a reason
+# that names the dimension that decided it. Trust gates everything: a great fit
+# on a low-trust posting resolves to VERIFY, not apply ("worth my time and data").
+# When readiness is None (no JD read yet), the call leans on Match + Trust and the
+# reason says the requirements aren't visible — never a confident "apply" on a stub.
+# ---------------------------------------------------------------------------
+
+#: Below this trust, confirm the posting is real before anything else.
+_TRUST_FLOOR = 40
+#: Match thresholds the recommendation keys off.
+_REC_STRONG_MATCH = 75
+_REC_SOLID_MATCH = 60
+_REC_WEAK_MATCH = 45
+#: Readiness thresholds.
+_REC_READY_OK = 70
+_REC_READY_LOW = 60
+
+
+@dataclass
+class RecommendationResult:
+    """The single call on top of the three scores. ``action`` is one of
+    apply | prep | skip | verify; ``reason`` names the deciding dimension."""
+
+    action: str  # apply | prep | skip | verify
+    reason: str = ""
+
+
+def recommend(
+    match: float,
+    readiness: Optional[int],
+    trust: int,
+    *,
+    trust_confidence: Optional[float] = None,
+) -> RecommendationResult:
+    """Collapse Match / Readiness / Trust into one decision + a one-line reason.
+
+    Trust gates everything (low trust → ``verify`` regardless of fit). With a readable
+    JD, the mapping is: strong fit + ready → ``apply``; strong fit + gaps → ``prep``;
+    weak fit → ``skip``; otherwise ``prep`` when readiness trails fit, else ``apply``.
+    ``readiness is None`` (title-only posting) leans on Match + Trust and says so."""
+    m = int(round(match))
+    t = int(round(trust))
+    r = None if readiness is None else int(round(readiness))
+
+    # Trust gate — a low-trust posting must be confirmed real before investing time,
+    # no matter how strong the fit looks.
+    if t < _TRUST_FLOOR:
+        low_conf = trust_confidence is not None and trust_confidence < 0.5
+        tail = " and little could be checked" if low_conf else ""
+        return RecommendationResult(
+            "verify",
+            f"Trust is low ({t}/100){tail} — confirm it's a real posting before spending time on it",
+        )
+
+    # No JD to read → can't assess readiness. Lean on Match + Trust, and say the
+    # requirements aren't visible yet rather than invent a confident call.
+    if r is None:
+        if m < _REC_WEAK_MATCH:
+            return RecommendationResult(
+                "skip", f"Fit looks weak ({m}/100) and there's no job description to change that"
+            )
+        if m >= _REC_STRONG_MATCH:
+            return RecommendationResult(
+                "apply",
+                f"Strong surface fit ({m}/100) and trusted — open the posting to confirm you're ready",
+            )
+        return RecommendationResult(
+            "prep",
+            f"Looks like a fit ({m}/100), but I can't read the requirements yet — open the posting to assess readiness",
+        )
+
+    # Full picture: Match + Readiness both known, Trust clears the floor.
+    if m >= _REC_STRONG_MATCH and r >= _REC_READY_OK:
+        return RecommendationResult("apply", f"Strong fit ({m}) and you're ready ({r}) — go for it")
+    if m >= _REC_SOLID_MATCH and r < _REC_READY_LOW:
+        return RecommendationResult(
+            "prep", f"Strong fit ({m}), but readiness is {r} — close the gaps first, then apply"
+        )
+    if m < _REC_WEAK_MATCH:
+        return RecommendationResult("skip", f"Fit is low ({m}) — skip unless you want a stretch")
+    if r < m:
+        return RecommendationResult(
+            "prep", f"Readiness ({r}) trails the fit ({m}) — a little prep before you apply"
+        )
+    return RecommendationResult("apply", f"You're ready ({r}) for a solid fit ({m}) — apply")

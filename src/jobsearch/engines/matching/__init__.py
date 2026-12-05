@@ -7,7 +7,13 @@ from jobsearch.engines.matching.scoring import (
     MatchReason,
     MatchResult,
     MatchWeights,
+    ReadinessResult,
+    RecommendationResult,
+    TrustResult,
     explain_match,
+    readiness_score,
+    recommend,
+    trust_score,
 )
 
 __all__ = [
@@ -18,5 +24,11 @@ __all__ = [
     "MatchResult",
     "MatchWeights",
     "MatchingEngine",
+    "ReadinessResult",
+    "RecommendationResult",
+    "TrustResult",
     "explain_match",
+    "readiness_score",
+    "recommend",
+    "trust_score",
 ]

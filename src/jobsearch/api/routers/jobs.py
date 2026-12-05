@@ -231,10 +231,17 @@ def matches(
     if cap is not None:
         limit = cap if limit is None else min(limit, cap)
     ranked = state.matching.rank(profile, visible, limit=limit, min_score=min_score)
+    from jobsearch.engines.matching.scoring import readiness_score, recommend, trust_score
+    # Readiness gets a small evidence bump when ranking against a real résumé (material to
+    # tailor from) — a hook the A2 Evidence Vault will later drive with verified-fact strength.
+    evidence_strength = 0.5 if resume_id else 0.0
     out = []
     for r in ranked:
         v = state.verifications.get(r.job.id)
         b = r.breakdown
+        rd = readiness_score(r, r.job, evidence_strength=evidence_strength)
+        tr = trust_score(r.job, v)
+        rec = recommend(r.score, rd.score, tr.score, trust_confidence=tr.confidence)
         out.append(
             MatchOut(
                 job_id=r.job.id,
@@ -251,6 +258,13 @@ def matches(
                 matching_skills=r.matching_skills,
                 gap_skills=r.gap_skills,
                 authenticity_score=v.authenticity_score if v else None,
+                readiness=rd.score,
+                readiness_reasons=rd.reasons,
+                trust=tr.score,
+                trust_signals=tr.signals,
+                trust_confidence=tr.confidence,
+                recommendation=rec.action,
+                recommendation_reason=rec.reason,
                 url=r.job.url,
                 location=r.job.location,
                 remote=r.job.remote,
@@ -828,6 +842,17 @@ def fit_brief(job_id: str, state: StateDep, user: CurrentUser) -> FitBriefOut:
                          f"but it came in as just a title, so open it on {src} and I'll read the "
                          f"real description to pin down exactly how you fit and any gaps.")
 
+    # A1 — the two companion scores. Readiness reads requirement coverage/gaps (evidence
+    # bump when the user has a résumé to tailor); Trust reads authenticity + provenance.
+    from jobsearch.engines.matching.scoring import readiness_score, recommend, trust_score
+    v = state.verifications.get(job.id)
+    if v is None:
+        v = state.verification.verify(job)
+        state.verifications[job.id] = v
+    rd = readiness_score(best, job, evidence_strength=0.5 if best_resume is not None else 0.0)
+    tr = trust_score(job, v)
+    rec = recommend(score, rd.score, tr.score, trust_confidence=tr.confidence)
+
     summary = f"{job.title} at {job.company} looks like {lead} {score}/100 fit."
 
     resume_opts = [
@@ -871,7 +896,11 @@ def fit_brief(job_id: str, state: StateDep, user: CurrentUser) -> FitBriefOut:
 
     return FitBriefOut(
         job_id=job.id, title=job.title, company=job.company,
-        score=score, verdict=verdict, summary=summary, narrative=narrative,
+        score=score, verdict=verdict,
+        readiness=rd.score, readiness_reasons=rd.reasons,
+        trust=tr.score, trust_signals=tr.signals, trust_confidence=tr.confidence,
+        recommendation=rec.action, recommendation_reason=rec.reason,
+        summary=summary, narrative=narrative,
         why_fits=why_fits, gaps=gaps[:6], what_to_tailor=what_to_tailor,
         recommended_resume=recommended_resume,
         recommended_cover_letter=recommended_cover_letter,

@@ -128,3 +128,115 @@ def test_dashboard_and_job_verdict_share_one_strong_threshold():
     assert _STRONG_MATCH == STRONG_FIT
     assert fit_verdict(_STRONG_MATCH)[0] == "strong"
     assert fit_verdict(_STRONG_MATCH - 0.1)[0] != "strong"
+
+
+# --- A1.1 Readiness ---------------------------------------------------------
+def test_readiness_high_when_requirements_covered(profile, matching_job):
+    # The profile covers every listed requirement -> a confident, high readiness, and
+    # each point of the score is explained (never a bare number).
+    from jobsearch.engines.matching import MatchingEngine, readiness_score
+    engine = MatchingEngine()
+    rd = readiness_score(engine.score(profile, matching_job), matching_job, evidence_strength=0.5)
+    assert rd.assessable and rd.score is not None
+    assert rd.score >= 80 and rd.coverage >= 0.8
+    assert rd.reasons  # every point has a reason
+
+
+def test_readiness_is_none_for_title_only(profile, matching_job):
+    # A title-only posting can't be assessed -> None (honest uncertainty), with a reason
+    # telling the user to open the posting. Never a confident number on no data.
+    from jobsearch.engines.matching import MatchingEngine, readiness_score
+    engine = MatchingEngine()
+    stub = matching_job.model_copy(update={"description": "", "requirements": []})
+    rd = readiness_score(engine.score(profile, stub), stub)
+    assert rd.score is None and rd.assessable is False and rd.reasons
+
+
+def test_readiness_drops_when_gaps_grow(profile, matching_job):
+    # Swapping most requirements for ones the profile lacks must lower readiness vs the
+    # fully-covered job — gaps (esp. hard ones) cost points.
+    from jobsearch.engines.matching import MatchingEngine, readiness_score
+    engine = MatchingEngine()
+    gappy = matching_job.model_copy(update={
+        "requirements": ["Python", "Rust", "Go", "Elixir", "Haskell"],
+        "description": "Backend role. Requirements: Python, Rust, Go, Elixir, Haskell required.",
+    })
+    full = readiness_score(engine.score(profile, matching_job), matching_job)
+    partial = readiness_score(engine.score(profile, gappy), gappy)
+    assert partial.assessable and partial.score < full.score
+
+
+# --- A1.2 Trust -------------------------------------------------------------
+def test_trust_high_for_clean_posting(matching_job):
+    from jobsearch.engines.matching import trust_score
+    from jobsearch.engines.verification import VerificationEngine
+    tr = trust_score(matching_job, VerificationEngine().verify(matching_job))
+    assert tr.score >= 80 and tr.confidence > 0
+    assert "stale" not in tr.flags and "cross_posting" not in tr.flags
+
+
+def test_trust_low_for_scam_posting_with_signals(scam_job):
+    from jobsearch.engines.matching import trust_score
+    from jobsearch.engines.verification import VerificationEngine
+    tr = trust_score(scam_job, VerificationEngine().verify(scam_job))
+    assert tr.score < 70 and tr.signals  # the signals explain WHY it's low
+
+
+def test_trust_flags_stale_and_crosspost_with_reduced_confidence():
+    # Provenance signals the authenticity engine doesn't cover: an old posting and a
+    # cross-posted one both reduce trust; confidence reflects how little we could check.
+    from datetime import timedelta
+    from jobsearch.engines.matching import trust_score
+    from jobsearch.models import JobPosting
+    from jobsearch.models.common import utcnow
+    job = JobPosting(
+        title="Platform Engineer", company="Globex", company_domain="",
+        posted_at=utcnow() - timedelta(days=120), cross_posting_ids=["job_x"],
+    )
+    tr = trust_score(job, None)  # no verification yet -> starts from 100
+    assert "stale" in tr.flags and "cross_posting" in tr.flags
+    assert tr.score < 100 and tr.confidence < 0.5  # little to verify (no domain/url/salary)
+
+
+# --- A1.3 Recommendation ----------------------------------------------------
+def test_recommend_all_four_outcomes_reachable():
+    # Each of apply / prep / skip / verify is reachable with a crafted score triple.
+    from jobsearch.engines.matching import recommend
+    assert recommend(85, 80, 90).action == "apply"   # strong fit + ready
+    assert recommend(65, 40, 90).action == "prep"     # strong fit, gaps to close
+    assert recommend(30, 50, 90).action == "skip"     # weak fit
+    assert recommend(90, 90, 20).action == "verify"   # trust gates everything
+
+
+def test_recommend_low_trust_overrides_high_match():
+    # A great Match on a low-Trust posting resolves to verify, not apply.
+    from jobsearch.engines.matching import recommend
+    rec = recommend(95, 95, 30)
+    assert rec.action == "verify" and "rust" in rec.reason
+
+
+def test_recommend_reason_names_the_deciding_dimension():
+    # The reason names readiness when it's what holds a strong fit back.
+    from jobsearch.engines.matching import recommend
+    rec = recommend(80, 40, 85)
+    assert rec.action == "prep"
+    assert "readiness" in rec.reason.lower() or "40" in rec.reason
+
+
+def test_recommend_no_jd_leans_on_match_and_trust():
+    # readiness None (title-only) never fakes a confident apply on a weak fit, and
+    # it says the requirements aren't visible rather than inventing readiness.
+    from jobsearch.engines.matching import recommend
+    weak = recommend(30, None, 90)
+    assert weak.action == "skip"
+    mid = recommend(65, None, 90)
+    assert mid.action == "prep" and ("posting" in mid.reason or "requirements" in mid.reason)
+    strong = recommend(85, None, 90)
+    assert strong.action == "apply" and "ready" in strong.reason.lower()
+
+
+def test_recommend_ready_beats_moderate_fit():
+    # In the catch-all band, being more ready than the fit tips toward apply.
+    from jobsearch.engines.matching import recommend
+    assert recommend(55, 80, 90).action == "apply"   # readiness >= match
+    assert recommend(70, 65, 90).action == "prep"     # readiness trails match
