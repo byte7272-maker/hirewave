@@ -23,6 +23,14 @@ from jobsearch.models.document import (
     StoredDocument,
     StrengthenPlan,
 )
+from jobsearch.models.evidence import (
+    EvidenceItem,
+    EvidenceKind,
+    EvidenceSource,
+    Figure,
+    OriginRef,
+    evidence_fingerprint,
+)
 from jobsearch.models.experience import (
     ExperienceHighlight,
     ExperienceKind,
@@ -149,6 +157,12 @@ __all__ = [
     "HighlightsRun",
     "ExperienceKind",
     "ExperienceSource",
+    "EvidenceItem",
+    "EvidenceKind",
+    "EvidenceSource",
+    "Figure",
+    "OriginRef",
+    "evidence_fingerprint",
     "InboxMessage",
     "Invite",
     "InviteStatus",

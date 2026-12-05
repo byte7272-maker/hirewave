@@ -126,6 +126,7 @@ class AppState:
         self.exposure_findings = repos.exposure_findings
         self.community_questions = repos.community_questions
         self.experience_highlights = repos.experience_highlights
+        self.evidence = repos.evidence  # Career Evidence Vault — the candidate's real facts (A2)
         self.persona_voices = repos.persona_voices  # per-user persona voice choices
         self.custom_voices = repos.custom_voices  # voices cloned from user samples
         self.onboarding = repos.onboarding  # beginner Getting-Started progress
