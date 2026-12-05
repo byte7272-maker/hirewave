@@ -40,6 +40,7 @@ from jobsearch.engines.assistant import AssistantEngine, AutoApplyEngine, DraftP
 from jobsearch.engines.authenticity import JobAuthenticityEngine, build_employer_verifier
 from jobsearch.engines.boards import BoardsEngine
 from jobsearch.engines.email_sender import build_email_sender
+from jobsearch.engines.evidence import EvidenceEngine
 from jobsearch.engines.experience import ExperienceEngine
 from jobsearch.engines.gmail_fetch import build_gmail_fetcher
 from jobsearch.engines.highlights_history import HighlightsHistory
@@ -217,6 +218,9 @@ class AppState:
         # User-brought work-experience highlights (self-written or produced by an
         # AI agent in the user's own work environment) → interview grounding.
         self.experience = ExperienceEngine(repo=repos.experience_highlights)
+        # Career Evidence Vault (A2): auto-populate the candidate's real facts from their
+        # résumé, deduped, with verifications preserved across edits.
+        self.evidence_engine = EvidenceEngine(repo=repos.evidence)
         # Remembers the editor's last generated bullets + prompt per résumé, so the
         # Documents editor reloads them by default (no re-running the AI each session).
         self.highlights_history = HighlightsHistory(repo=repos.highlights_runs)

@@ -42,10 +42,18 @@ def test_fingerprint_is_identity_based_not_prose():
 def test_fingerprint_uses_the_right_identity_fields_per_kind():
     skill = EvidenceItem(user_id="u", kind=EvidenceKind.skill, skill_name="Kubernetes")
     cert = EvidenceItem(user_id="u", kind=EvidenceKind.certification, credential="AWS SA", issuer="Amazon")
-    acc = EvidenceItem(user_id="u", kind=EvidenceKind.accomplishment, text="Cut costs 27%")
     assert skill.compute_fingerprint() == evidence_fingerprint(EvidenceKind.skill, "Kubernetes")
     assert cert.compute_fingerprint() == evidence_fingerprint(EvidenceKind.certification, "AWS SA", "Amazon")
-    assert acc.compute_fingerprint() == evidence_fingerprint(EvidenceKind.accomplishment, "Cut costs 27%")
+
+
+def test_accomplishment_identity_is_number_insensitive():
+    # The SAME claim with a changed number shares a fingerprint (so a figure edit re-confirms
+    # the same item), but a different claim does not.
+    a = EvidenceItem(user_id="u", kind=EvidenceKind.accomplishment, text="Cut costs 27%").with_fingerprint()
+    b = EvidenceItem(user_id="u", kind=EvidenceKind.accomplishment, text="Cut costs 31%").with_fingerprint()
+    c = EvidenceItem(user_id="u", kind=EvidenceKind.accomplishment, text="Grew revenue 12%").with_fingerprint()
+    assert a.fingerprint == b.fingerprint
+    assert a.fingerprint != c.fingerprint
 
 
 def test_items_default_unverified_and_mark_verified_stamps_time():

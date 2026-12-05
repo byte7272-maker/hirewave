@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import logging
 import re
 from typing import Optional
 
@@ -155,6 +156,7 @@ _EXT_FORMAT = {
 }
 
 router = APIRouter(prefix="/api/v1", tags=["documents"])
+logger = logging.getLogger(__name__)
 
 
 def _require_job(state: StateDep, job_id: str):
@@ -497,6 +499,12 @@ async def upload_resume(
     _seed_original_version(resume, text_attr="rendered_text")  # show an "Original" in the marquee at once
     saved = ensure_resume_grade(state, state.resumes.add(resume))
     _clear_samples(state, user.id, "resume")  # a real résumé replaces the seeded sample
+    # Auto-populate the Career Evidence Vault (A2.2) from the uploaded résumé + the user's
+    # stated preferences. Deterministic/offline; never let a sync hiccup fail the upload.
+    try:
+        state.evidence_engine.sync_from_resume(user.id, saved, profile=_profile(state, user.id))
+    except Exception:  # pragma: no cover - defensive; extraction is best-effort
+        logger.exception("evidence vault sync failed for resume %s", saved.id)
     state.log_activity(user.id, "uploaded", "resume", subject_id=saved.id,
                        subject_label=_resume_label(saved))
     return saved

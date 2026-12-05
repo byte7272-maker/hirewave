@@ -68,6 +68,19 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").strip().lower())
 
 
+#: Figures/standalone numbers, stripped out when a free-text claim is used as its own
+#: identity — so editing a bullet's NUMBER ("cut costs 27%" → "cut costs 31%") matches the
+#: same claim (→ returns to unverified), instead of minting a brand-new item.
+_CLAIM_NUM_RE = re.compile(r"[\$]?\d[\d,]*(?:\.\d+)?\s?[%kmbx×]?", re.I)
+
+
+def _claim_key(text: str) -> str:
+    """Identity form of a free-text claim: normalized, with figures/numbers removed, so the
+    SAME claim with a changed number collides (and re-extraction treats it as a material
+    edit to re-confirm, not a new fact)."""
+    return _norm(_CLAIM_NUM_RE.sub(" ", text or ""))
+
+
 def evidence_fingerprint(kind: EvidenceKind, *parts: str) -> str:
     """A stable identity hash: ``kind`` + the IDENTITY-bearing fields (not the full prose),
     so a light reword of the same fact isn't seen as a new item.
@@ -118,7 +131,10 @@ class EvidenceItem(DomainModel):
             return (self.credential, self.issuer)
         if self.kind == EvidenceKind.screening_answer:
             return (self.question,)
-        return (self.text,)
+        # Free-text claims (accomplishment/project/star_story): identity is the claim with
+        # its numbers stripped, so a figure edit re-confirms the same item (A2.2) rather
+        # than spawning a duplicate.
+        return (_claim_key(self.text),)
 
     def compute_fingerprint(self) -> str:
         """The fingerprint this item should carry, from its kind + identity fields."""
