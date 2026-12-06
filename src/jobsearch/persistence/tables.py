@@ -23,6 +23,7 @@ from jobsearch.models import (
     BrowserSession,
     ApplicationReceipt,
     AuthorityProfile,
+    CompanyProfile,
     ConnectIntent,
     EvidenceItem,
     WorkerHeartbeat,
@@ -117,6 +118,9 @@ _SPECS: dict[str, TableSpec] = {
     "receipts": TableSpec(
         "receipts", ApplicationReceipt, "id",
         ("user_id", "application_id", "job_id", "submitted_at"),
+    ),
+    "company_profiles": TableSpec(
+        "company_profiles", CompanyProfile, "id", ("slug", "day", "depth"),
     ),
     "highlights_runs": TableSpec(
         "highlights_runs", HighlightsRun, "id", ("user_id", "resume_id")

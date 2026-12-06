@@ -131,6 +131,7 @@ class AppState:
         self.evidence = repos.evidence  # Career Evidence Vault — the candidate's real facts (A2)
         self.authority = repos.authority  # per-user may/ask/never rules + delegation (A3)
         self.receipts = repos.receipts  # immutable application receipts (B2)
+        self.companies = repos.companies  # Company Intelligence profile cache (A5)
         self.persona_voices = repos.persona_voices  # per-user persona voice choices
         self.custom_voices = repos.custom_voices  # voices cloned from user samples
         self.onboarding = repos.onboarding  # beginner Getting-Started progress

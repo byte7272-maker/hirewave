@@ -40,6 +40,11 @@ from jobsearch.models.evidence import (
     OriginRef,
     evidence_fingerprint,
 )
+from jobsearch.models.company import (
+    CompanyProfile,
+    NewsItem,
+    company_slug,
+)
 from jobsearch.models.receipt import (
     AnswerRecord,
     ApplicationReceipt,
@@ -187,6 +192,9 @@ __all__ = [
     "ProvenanceRecord",
     "ReceiptAuthorization",
     "SubmittedDoc",
+    "CompanyProfile",
+    "NewsItem",
+    "company_slug",
     "AuthorizationDecision",
     "DelegationRule",
     "TIER_ORDER",
