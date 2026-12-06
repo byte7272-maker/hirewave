@@ -40,6 +40,13 @@ from jobsearch.models.evidence import (
     OriginRef,
     evidence_fingerprint,
 )
+from jobsearch.models.receipt import (
+    AnswerRecord,
+    ApplicationReceipt,
+    ProvenanceRecord,
+    ReceiptAuthorization,
+    SubmittedDoc,
+)
 from jobsearch.models.experience import (
     ExperienceHighlight,
     ExperienceKind,
@@ -175,6 +182,11 @@ __all__ = [
     "ActionDef",
     "ActionTier",
     "AuthorityProfile",
+    "ApplicationReceipt",
+    "AnswerRecord",
+    "ProvenanceRecord",
+    "ReceiptAuthorization",
+    "SubmittedDoc",
     "AuthorizationDecision",
     "DelegationRule",
     "TIER_ORDER",

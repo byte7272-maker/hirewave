@@ -21,6 +21,7 @@ from jobsearch.models import (
     Block,
     Board,
     BrowserSession,
+    ApplicationReceipt,
     AuthorityProfile,
     ConnectIntent,
     EvidenceItem,
@@ -113,6 +114,10 @@ _SPECS: dict[str, TableSpec] = {
         ("user_id", "kind", "source", "verified", "fingerprint"),
     ),
     "authority_profiles": TableSpec("authority_profiles", AuthorityProfile, "user_id", ()),
+    "receipts": TableSpec(
+        "receipts", ApplicationReceipt, "id",
+        ("user_id", "application_id", "job_id", "submitted_at"),
+    ),
     "highlights_runs": TableSpec(
         "highlights_runs", HighlightsRun, "id", ("user_id", "resume_id")
     ),

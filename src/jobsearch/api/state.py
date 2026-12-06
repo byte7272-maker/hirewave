@@ -41,6 +41,7 @@ from jobsearch.engines.authenticity import JobAuthenticityEngine, build_employer
 from jobsearch.engines.boards import BoardsEngine
 from jobsearch.engines.email_sender import build_email_sender
 from jobsearch.engines.evidence import EvidenceEngine
+from jobsearch.engines.receipts import ReceiptEngine
 from jobsearch.engines.experience import ExperienceEngine
 from jobsearch.engines.gmail_fetch import build_gmail_fetcher
 from jobsearch.engines.highlights_history import HighlightsHistory
@@ -129,6 +130,7 @@ class AppState:
         self.experience_highlights = repos.experience_highlights
         self.evidence = repos.evidence  # Career Evidence Vault — the candidate's real facts (A2)
         self.authority = repos.authority  # per-user may/ask/never rules + delegation (A3)
+        self.receipts = repos.receipts  # immutable application receipts (B2)
         self.persona_voices = repos.persona_voices  # per-user persona voice choices
         self.custom_voices = repos.custom_voices  # voices cloned from user samples
         self.onboarding = repos.onboarding  # beginner Getting-Started progress
@@ -222,6 +224,9 @@ class AppState:
         # Career Evidence Vault (A2): auto-populate the candidate's real facts from their
         # résumé, deduped, with verifications preserved across edits.
         self.evidence_engine = EvidenceEngine(repo=repos.evidence)
+        # Application receipts (B2): an immutable, tamper-evident record per submission —
+        # snapshots the exact submitted docs into the DocumentStore and chains per user.
+        self.receipt_engine = ReceiptEngine(repo=repos.receipts, documents=self.documents)
         # Remembers the editor's last generated bullets + prompt per résumé, so the
         # Documents editor reloads them by default (no re-running the AI each session).
         self.highlights_history = HighlightsHistory(repo=repos.highlights_runs)
