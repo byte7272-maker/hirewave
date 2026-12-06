@@ -128,6 +128,7 @@ class AppState:
         self.community_questions = repos.community_questions
         self.experience_highlights = repos.experience_highlights
         self.evidence = repos.evidence  # Career Evidence Vault — the candidate's real facts (A2)
+        self.authority = repos.authority  # per-user may/ask/never rules + delegation (A3)
         self.persona_voices = repos.persona_voices  # per-user persona voice choices
         self.custom_voices = repos.custom_voices  # voices cloned from user samples
         self.onboarding = repos.onboarding  # beginner Getting-Started progress

@@ -24,6 +24,14 @@ from jobsearch.models.document import (
     StoredDocument,
     StrengthenPlan,
 )
+from jobsearch.models.authority import (
+    ActionDef,
+    ActionTier,
+    AuthorityProfile,
+    AuthorizationDecision,
+    DelegationRule,
+    TIER_ORDER,
+)
 from jobsearch.models.evidence import (
     EvidenceItem,
     EvidenceKind,
@@ -164,6 +172,12 @@ __all__ = [
     "Figure",
     "OriginRef",
     "evidence_fingerprint",
+    "ActionDef",
+    "ActionTier",
+    "AuthorityProfile",
+    "AuthorizationDecision",
+    "DelegationRule",
+    "TIER_ORDER",
     "InboxMessage",
     "Invite",
     "InviteStatus",

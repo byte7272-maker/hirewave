@@ -17,6 +17,7 @@ from jobsearch.models import (
     Block,
     Board,
     BrowserSession,
+    AuthorityProfile,
     ConnectIntent,
     EvidenceItem,
     BoardMember,
@@ -81,6 +82,7 @@ class Repositories:
     community_questions: Repository[CommunityQuestion]
     experience_highlights: Repository[ExperienceHighlight]
     evidence: Repository[EvidenceItem]
+    authority: Repository[AuthorityProfile]
     highlights_runs: Repository[HighlightsRun]
     persona_voices: Repository[PersonaVoice]
     custom_voices: Repository[CustomVoice]
@@ -138,6 +140,7 @@ def build_repositories(
             community_questions=InMemoryRepository(),
             experience_highlights=InMemoryRepository(),
             evidence=InMemoryRepository(),
+            authority=InMemoryRepository(id_attr="user_id"),
             highlights_runs=InMemoryRepository(),
             persona_voices=InMemoryRepository(),
             custom_voices=InMemoryRepository(),
@@ -195,6 +198,7 @@ def build_repositories(
         community_questions=repo("community_questions"),
         experience_highlights=repo("experience_highlights"),
         evidence=repo("evidence_items"),
+        authority=repo("authority_profiles"),
         highlights_runs=repo("highlights_runs"),
         persona_voices=repo("persona_voices"),
         custom_voices=repo("custom_voices"),
