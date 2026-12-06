@@ -10260,3 +10260,27 @@ Render it at the **top of the landing/dashboard**, above the existing tiles, as 
 - "Needs you" rows are actionable (tapping runs the item's `action`); the section is hidden when there's nothing.
 - "Catch me up" speaks the recommendation then the digest; 0-value figures are dropped, and the string goes through `speakify`.
 - A fresh account shows the guiding empty-state brief with one CTA, never a wall of zeros.
+
+## P360 — ⚠ SINGLE PURPOSE: the Company Intelligence profile panel
+
+**Do only this. Change nothing else.** A new backend answers "is this company worth my time?" with real, cited public research in a profile format. Build the company profile panel, reachable from a match card's company name and from the assistant.
+
+**A. Fetch.** `GET /api/v1/companies/{company}/profile?depth=quick|deep` (optionally `&job_id=` when opening from a focused match; you may pass `_` as `company` to resolve the name from that job). Two response shapes:
+- **Ready:** `{company, needs_permission:false, cached, headline, reply, offer:{prompt, options:["sources","more news","full profile"]}, profile}` where **`profile`** has: `name, domain, logo, one_liner, industry, hq, locations[], size, founded, company_type, ticker, overview, snapshot{} , news:[{date,title,why_it_matters,category,source,url}], seeker_signals[], sources:[{label,url}], depth, day, generated_at`.
+- **Needs permission (soft gate):** `{needs_permission:true, scope:"web_research", permission_prompt, reply, links:[{label,url}], profile:null}` — a live lookup needs web research turned on. Show `reply` and a one-tap **"Turn on web research"** (grant the `web_research` scope via `PUT /api/v1/assistant/consent`, then re-fetch). Still render the `links` so the panel is never a dead end.
+
+**B. The panel.** Open it as a right-pane/sheet when the user taps a company name on a match card or asks the assistant about a company.
+1. **Header:** `logo` (if any) + `name`, with `one_liner` / `industry` beneath; a small **quick ⇄ deep** toggle (re-fetches with `depth`). Note `cached` is just for your own staleness sense — don't surface it prominently.
+2. **Overview:** the `overview` paragraph.
+3. **Snapshot:** render `snapshot` as labeled chips/rows (e.g. `hq`, `stock`, `leadership`, `rank`) plus `hq` / `locations` / `founded` / `size` / `ticker` when present. Skip any empty field — never show "unknown".
+4. **Seeker signals:** `seeker_signals[]` as a short highlighted list (these are the "what this means for you" cues — a ⚠ layoffs caution should read as a caution).
+5. **News feed:** `news[]` newest-first; each item shows `title`, a `category` tag, the `why_it_matters` line, and a **source link** (`url`, opening in a new tab) labeled with `source`. Every item has a resolvable `url` — if one somehow doesn't, drop it.
+6. **Sources:** render `sources[]` **collapsed by default** ("Sources (`n`)"), expanding to the `{label, url}` list on demand. Nothing is presented as fact without a source behind it.
+
+**C. Assistant + legitimacy.** When the assistant researches a company it speaks `headline` + `reply` (already the overview + top items + the seeker signal) and surfaces the `offer` — tapping **sources** expands the sources list, **more news** opens the panel at the feed, **full profile** opens the panel. For **"Is this company legit?"**, lead with the posting's **trust signals** (the A1.2 `trust` / `trust_signals` on the match) first, then offer the profile — don't bury the trust answer under the overview.
+
+### Acceptance
+- Tapping a company name opens the profile panel (header + overview + snapshot + seeker signals + newest-first news); every news item links to its source and sources collapse by default.
+- The quick ⇄ deep toggle re-fetches and widens the profile.
+- When web research is off, the panel shows the soft-gate prompt + a one-tap enable and still renders the quick links — never a dead end.
+- The assistant speaks the recital and offers sources/more news/full profile on demand; "is this company legit?" leads with the posting's trust signals.
