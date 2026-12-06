@@ -9,10 +9,12 @@ from pydantic import AliasChoices, BaseModel, Field
 
 from jobsearch.engines.generation import Tone
 from jobsearch.models import (
+    ActionTier,
     Application,
     ApplicationStatus,
     AttributedLine,
     CoverLetterData,
+    DelegationRule,
     EvidenceItem,
     EvidenceKind,
     Figure,
@@ -1835,3 +1837,41 @@ class EvidenceVaultOut(BaseModel):
     groups: list[EvidenceGroupOut] = Field(default_factory=list)
     total: int = 0
     verified: int = 0
+
+
+# --- Authority Profile (A3.2) -----------------------------------------------
+class ActionStateOut(BaseModel):
+    """One catalog action with the user's current effective tier."""
+
+    key: str
+    label: str
+    group: str
+    default: ActionTier
+    floor: ActionTier
+    locked: bool
+    enforced_by: str = ""
+    effective: ActionTier
+    can_delegate: bool = False
+
+
+class AuthorityOut(BaseModel):
+    """The full authority surface: every action with its effective tier, plus the user's
+    standing delegation rules."""
+
+    actions: list[ActionStateOut] = Field(default_factory=list)
+    delegations: list[DelegationRule] = Field(default_factory=list)
+
+
+class TierUpdate(BaseModel):
+    """Move one action's tier. Rejected (400) below the action's floor or if it's locked."""
+
+    tier: ActionTier
+
+
+class DelegationCreate(BaseModel):
+    """Add a bounded delegation rule for an ask-floor action. Rejected (400) for a never/
+    locked action or a may-floor action (which needs no authorization)."""
+
+    action_key: str
+    predicate: dict = Field(default_factory=dict)
+    enabled: bool = True
