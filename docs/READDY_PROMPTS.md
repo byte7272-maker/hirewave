@@ -10209,3 +10209,27 @@ Response shape:
 - A stale item is shown muted with keep/remove, never silently dropped.
 - A generated line shows its source + verification state; a `sourced` chip opens the cited evidence; a `proposed` line offers Accept/Edit/Discard; an unsourced figure shows a confirm nudge, not a block.
 - (Part B activates once the generation endpoints return `AttributedLine`s — A2.4 wiring; Part A is live now against `/evidence`.)
+
+## P358 — ⚠ SINGLE PURPOSE: the Authority Profile editor (may / ask / never, with floors explained)
+
+**Do only this. Change nothing else.** A new backend lets each user set what the assistant may do on its own. Build a settings surface that reads and writes it. This is the user's real, enforceable control panel — the agent checks it before acting (the interpret response already carries the resulting decision; see Part C).
+
+**A. The editor.** `GET /api/v1/authority` returns `{actions: [ActionState], delegations: [DelegationRule]}`. Each **`ActionState`** has: `key`, `label`, `group` (`discover` | `analyze` | `prepare` | `edit` | `account` | `contact` | `submit` | `invariant`), `default` + `floor` + `effective` (each a tier ∈ `"may" | "ask" | "never"`), `locked: bool`, `enforced_by` (string, may be `""`), and `can_delegate: bool`.
+1. Render one **section per `group`**, in this order: Discover, Analyze, Prepare, Edit, Account, Contact, Submit, then **Safety invariants** (`invariant`) last. Use a friendly section blurb (e.g. Submit = "Sending things out on your behalf").
+2. Each action is a row: its `label` + a **three-way segmented control** — **May / Ask / Never** — with the segment for `effective` selected. Meaning, shown once per page as a legend: **May** = do it without asking · **Ask** = ask me first · **Never** = don't do it.
+3. **Floors are disabled, not hidden.** A user may only make an action *more* restrictive than its `floor`, never less. Disable every segment **less restrictive** than `floor` (order `may < ask < never`) and show a small lock/ⓘ on the disabled ones. Tooltip: for a `floor === "ask"` action (e.g. **Submit an application**, **Authorize an external task**) → *"The system always confirms this with you — it can't be set to 'May'. Blanket auto-submit isn't possible; use a delegation rule (below) for bounded pre-approval."*
+4. A **`locked` action** (the Safety invariants — fabricate experience/skill, alter dates, apply to a blocked employer, submit a duplicate, enter credentials, …) renders **read-only at Never** with a lock icon and a subline from a friendly gloss (e.g. "Enforced by the system — can't be turned on"). Do not render a control for it. If `enforced_by` is set, show it as a quiet tag (e.g. `evidence guard`, `dedup`, `system`).
+5. Changing a segment → **`PUT /api/v1/authority/{key}`** `{tier}`. On **400** (below-floor or locked — shouldn't happen if you disabled correctly, but handle it), revert the control and show the server's error message as a small inline note. The response is the **refreshed `AuthorityOut`** — re-render from it (don't trust local state).
+
+**B. Delegation rules (bounded standing pre-approvals).** The `delegations` array holds `DelegationRule` `{id, action_key, predicate, enabled}`. A rule is the *only* way to let the agent perform an **ask**-tier action without a live prompt, and only for an action where `can_delegate === true`.
+1. Under the Submit section, list existing rules as plain-language lines ("Auto-submit infrastructure roles with trust ≥ 70 and salary ≥ $150k") with an **enable/disable toggle** and a **Remove** button. Remove → **`DELETE /api/v1/authority/delegations/{rule_id}`**.
+2. An **"Add a delegation rule"** affordance (shown only when at least one action has `can_delegate`): pick an eligible action, then set any of the bounded fields — `role_families` (multi), `min_confidence` (0–1), `min_trust` (0–100), `salary_min`, `locations` (multi), `employer_allowlist` (multi). **`POST /api/v1/authority/delegations`** `{action_key, predicate, enabled:true}`. On **400** show the inline error.
+3. Both calls return the refreshed `AuthorityOut` — re-render from it.
+
+**C. (Context only — no work unless noted.)** `POST /api/v1/assistant/interpret` now returns an **`authority`** object for a gated intent: `{action_key, label, group, effective_tier, decision ∈ "run"|"confirm"|"refuse", reason, (mode:"delegated", rule_id)}`. If you already act on interpret results, honor it: **`run`** → proceed, **`confirm`** → show the confirm the user's tier requires, **`refuse`** → don't act and surface `reason`. An empty `authority` means the intent needs no gate (just run). Don't build new flows for this here — just respect it where you already run interpreted actions.
+
+### Acceptance
+- The editor lists every action grouped, each with a May/Ask/Never control set to its `effective` tier; the segments below an action's floor are **disabled and explained**, never silently missing.
+- **Submit an application** and **Authorize an external task** cannot be set to May (the segment is disabled with the floor tooltip); a Safety-invariant row is read-only at Never with a lock.
+- Changing a tier persists (a reload shows the new `effective`) and the agent's next interpreted action reflects it (an action set to Never comes back from interpret as `decision: "refuse"`).
+- A delegation rule can be added for an eligible ask-action and removed/toggled; a rule for a locked/may action is never offered (and the server 400 is handled).
