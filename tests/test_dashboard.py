@@ -82,6 +82,38 @@ def test_requires_auth():
     assert _client().get("/api/v1/dashboard/summary").status_code == 401
 
 
+def test_briefing_fresh_account_guides_not_zeros():
+    client = _client()
+    h = _auth(client, email="brief-empty@demo.com")
+    b = client.get("/api/v1/dashboard/briefing", headers=h).json()
+    assert b["empty_state"] is True
+    assert b["strong_matches"] == 0 and b["ready_to_apply"] == 0
+    # a concrete, non-empty recommendation even with no data
+    assert isinstance(b["recommendation"], str) and len(b["recommendation"]) > 10
+    assert "pipeline" in b and "needs_you" in b
+
+
+def test_briefing_reconciles_with_matches_and_applications():
+    client = _client()
+    h = _auth(client, email="brief-live@demo.com")
+    client.put("/api/v1/users/me/profile", headers=h, json={"skills": ["Python", "FastAPI"]})
+    client.post("/api/v1/resumes/upload", headers=h,
+                files={"file": ("cv.md", b"# CV\nSenior Python engineer. FastAPI, Postgres.", "text/markdown")})
+    client.post("/api/v1/job-search/run", headers=h, json={"role": "python engineer", "location": "NYC", "remote": True})
+
+    d = client.get("/api/v1/dashboard/summary", headers=h).json()
+    b = client.get("/api/v1/dashboard/briefing", headers=h).json()
+    # strong-match count agrees with the dashboard summary (same dedup/strong basis)
+    assert b["strong_matches"] == d["matches"]["strong"]
+    assert b["empty_state"] is False
+    # buckets never exceed the ranked total shown on the summary
+    assert b["ready_to_apply"] + b["prep"] + b["needs_verify"] + b["set_aside"] <= d["matches"]["total"]
+
+
+def test_briefing_requires_auth():
+    assert _client().get("/api/v1/dashboard/briefing").status_code == 401
+
+
 def test_dashboard_and_matches_agree_on_score_without_resume_id():
     # Fundamental-flaw guard: the same job must not show two different scores across the
     # dashboard (which ranks against the latest résumé) and the Matches list. The Matches

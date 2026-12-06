@@ -143,3 +143,73 @@ def summary(user: CurrentUser, state: StateDep) -> dict:
         "needs_preferences": needs_preferences,
         "recent_activity": activity,
     }
+
+
+@router.get("/briefing")
+def briefing(user: CurrentUser, state: StateDep) -> dict:
+    """A4 — the chief-of-staff Daily Briefing: what's new, what's verified, what's ready, what
+    needs you, and ONE concrete recommendation. Built on the SAME dedup/relevance basis as the
+    Matches and Applications pages, so the numbers reconcile; a fresh account gets a guiding
+    empty-state brief, not a wall of zeros."""
+    from jobsearch.api.routers.jobs import _dedup_jobs
+    from jobsearch.engines.briefing import BriefMatch, build_briefing
+    from jobsearch.engines.matching.scoring import (
+        STRONG_FIT, readiness_score, recommend, trust_score,
+    )
+    from jobsearch.engines.sourcing.relevance import filter_relevant, preference_terms
+
+    uid = user.id
+    profile = state.profiles.get(uid) or UserProfile(user_id=uid)
+    rid = None
+    try:
+        from jobsearch.api.routers.jobs import _default_resume_id, _matching_profile
+        rid = _default_resume_id(state, uid)
+        if rid:
+            profile = _matching_profile(state, uid, rid)
+    except Exception:  # noqa: BLE001 — fall back to the bare profile
+        pass
+
+    # Build the pool the way summary() does: real (non-sample) jobs, visible/verified, relevant
+    # to the user's prefs, then deduped — capturing the hygiene deltas as we go so the brief can
+    # say how many stale/duplicate postings it spared the user.
+    pool = [j for j in _match_pool(state, uid) if not getattr(j, "is_sample", False)]
+    visible = [j for j in pool if _visible(state, j)]
+    stale_hidden = max(0, len(pool) - len(visible))
+    prefs = profile.preferences
+    relevant = filter_relevant(visible, prefs)
+    before_dedup = len(relevant)
+    deduped = _dedup_jobs(relevant)
+    duplicates_removed = max(0, before_dedup - len(deduped))
+    needs_preferences = not bool(preference_terms(prefs))
+    ranked = state.matching.rank(profile, deduped, limit=100) if deduped else []
+
+    evidence_strength = 0.5 if rid else 0.0
+    week_ago = utcnow() - timedelta(days=7)
+    brief_matches: list[BriefMatch] = []
+    for r in ranked:
+        v = state.verifications.get(r.job.id)
+        rd = readiness_score(r, r.job, evidence_strength=evidence_strength)
+        tr = trust_score(r.job, v)
+        rec = recommend(r.score, rd.score, tr.score, trust_confidence=tr.confidence)
+        seen = getattr(r.job, "first_seen_at", None)
+        brief_matches.append(BriefMatch(
+            job_id=r.job.id, title=r.job.title, company=r.job.company,
+            score=round(r.score), recommendation=rec.action,
+            trust=tr.score, trust_confidence=tr.confidence, readiness=rd.score,
+            category=r.job.category or "", seniority=r.job.seniority or "",
+            is_new=(seen is not None and seen >= week_ago),
+        ))
+
+    apps = state.applications.find(user_id=uid)
+    by_status: dict[str, int] = {"total": len(apps)}
+    for a in apps:
+        s = a.status.value if hasattr(a.status, "value") else str(a.status)
+        by_status[s] = by_status.get(s, 0) + 1
+
+    has_resume = any(not getattr(r, "is_sample", False) for r in state.resumes.find(user_id=uid))
+
+    return build_briefing(
+        matches=brief_matches, applications=by_status, needs_preferences=needs_preferences,
+        has_resume=has_resume, duplicates_removed=duplicates_removed, stale_hidden=stale_hidden,
+        strong_fit=STRONG_FIT,
+    )
