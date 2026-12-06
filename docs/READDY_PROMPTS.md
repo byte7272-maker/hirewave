@@ -10233,3 +10233,30 @@ Response shape:
 - **Submit an application** and **Authorize an external task** cannot be set to May (the segment is disabled with the floor tooltip); a Safety-invariant row is read-only at Never with a lock.
 - Changing a tier persists (a reload shows the new `effective`) and the agent's next interpreted action reflects it (an action set to Never comes back from interpret as `decision: "refuse"`).
 - A delegation rule can be added for an eligible ask-action and removed/toggled; a rule for a locked/may action is never offered (and the server 400 is handled).
+
+## P359 — ⚠ SINGLE PURPOSE: the Daily Briefing on landing + a spoken "catch me up"
+
+**Do only this. Change nothing else.** A new backend gives the home screen a chief-of-staff briefing. Lead the landing with it (replacing the generic greeting), and let the assistant speak it.
+
+**A. The briefing block.** `GET /api/v1/dashboard/briefing` returns:
+- **`recommendation`** (string, always present and concrete — the single most useful next step) and **`empty_state`** (bool).
+- Counts: **`new_opportunities`**, **`verified`**, **`strong_matches`**, **`ready_to_apply`**, **`prep`**, **`needs_verify`**, **`set_aside`**.
+- **`applications`** `{ready_for_approval, submitted, interviewing, offered}`.
+- **`needs_you`**: a list of `{kind, count, message, action:{intent,slots}}` — the items waiting on the user.
+- **`pipeline`** `{duplicates_removed, stale_hidden}` — what was spared the user.
+- **`top_ready`** and **`top_strong`**: up to 3 `{job_id, title, company, score, recommendation, trust, readiness}` each, ready to render without a re-fetch.
+
+Render it at the **top of the landing/dashboard**, above the existing tiles, as the first thing the user sees:
+1. A **headline recommendation** — `recommendation` in a prominent line with a lead-in like "Here's where things stand." Never show a bare greeting in its place.
+2. A compact **stat row**: *New* `new_opportunities` · *Verified* `verified` · *Strong fits* `strong_matches` · *Ready to apply* `ready_to_apply`. Keep the existing tiles below.
+3. A **"Needs you"** list from `needs_you`: one tappable row per item showing `message`; tapping runs its `action` (`intent`+`slots`) through the path you already use for assistant actions. If `needs_you` is empty, omit the section (don't show "nothing needs you" clutter).
+4. A quiet **pipeline footnote** when either `pipeline` count is > 0: "I set aside `duplicates_removed` duplicate and `stale_hidden` stale postings for you." Omit entirely when both are 0.
+5. **Empty state** (`empty_state === true`): show the `recommendation` (which already guides, e.g. "Tell me what roles you're after…") and a single primary CTA toward it — never a grid of zeros.
+
+**B. Speak it — "catch me up".** Wire the assistant so **"catch me up" / "what's new" / "brief me"** (and the dashboard's existing status offer) reads the briefing aloud: speak `recommendation` first, then a short spoken digest ("`new_opportunities` new, `strong_matches` strong fits, `ready_to_apply` ready to apply, `ready_for_approval` waiting on your approval"), then stop. Run the spoken string through **`POST /api/v1/narration/speakify`** as the other spoken answers do. Omit a figure that's 0 from the spoken digest (don't say "0 new").
+
+### Acceptance
+- Landing opens with the recommendation + the stat row (chief-of-staff framing), not the old generic greeting; the existing tiles remain below.
+- "Needs you" rows are actionable (tapping runs the item's `action`); the section is hidden when there's nothing.
+- "Catch me up" speaks the recommendation then the digest; 0-value figures are dropped, and the string goes through `speakify`.
+- A fresh account shows the guiding empty-state brief with one CTA, never a wall of zeros.
