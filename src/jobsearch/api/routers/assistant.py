@@ -111,6 +111,17 @@ def interpret(body: InterpretRequest, user: CurrentUser, state: StateDep) -> Int
     # the user did something else. Uses the EFFECTIVE pending (client-sent or recalled).
     eff_pending = ctx.get("pending") if isinstance(ctx.get("pending"), dict) else recalled
     record(state, user.id, res, eff_pending)
+    # A3.3 — gate the resolved intent against the user's authority profile, so the client
+    # renders may→run / ask→confirm / never→refuse. Best-effort: a gating hiccup never 500s
+    # the interpretation (an un-gated response just omits `authority`, the pre-A3.3 behavior).
+    authority: dict = {}
+    try:
+        authority = _authority_decision(state, user.id, res.intent, res.slots, ctx) or {}
+    except Exception as exc:  # noqa: BLE001 — gating must never break interpretation
+        try:
+            state.log_error(user.id, "authority_gate", str(exc), context=str(res.intent)[:120])
+        except Exception:  # noqa: BLE001
+            pass
     return InterpretResponse(
         intent=res.intent, confidence=res.confidence, slots=res.slots,
         reply=res.reply, needs_disambiguation=res.needs_disambiguation,
@@ -118,7 +129,26 @@ def interpret(body: InterpretRequest, user: CurrentUser, state: StateDep) -> Int
         suggestions=[CommandSuggestion(**s) for s in res.suggestions],
         offer=res.offer,
         debug=getattr(res, "debug", {}) or {},
+        authority=authority,
     )
+
+
+def _authority_decision(state, user_id: str, intent: str, slots: dict, ctx: dict) -> dict | None:
+    """Resolve the A3.3 authority gate for an interpreted intent against the user's profile.
+    Returns the gate dict (or None when the intent maps to no gated action). The delegation
+    context is drawn from any bounded signals the client passed in ``context`` (role_family,
+    trust, confidence, salary, location, employer) plus the user's granted automation scopes."""
+    from jobsearch.engines.authority import default_authority_profile, gate
+
+    profile = state.authority.get(user_id) or default_authority_profile(user_id)
+    gate_ctx = {k: ctx[k] for k in
+                ("role_family", "trust", "confidence", "salary", "location", "employer")
+                if isinstance(ctx, dict) and k in ctx}
+    try:
+        gate_ctx["scopes"] = list(state.assistant.get_consent(user_id).scopes)
+    except Exception:  # noqa: BLE001 — scopes are optional context for the predicate
+        pass
+    return gate(profile, intent, slots, gate_ctx)
 
 
 @router.post("/observe", response_model=ObserveActionResponse)

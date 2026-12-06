@@ -95,3 +95,36 @@ def test_delegation_rejected_for_locked_or_may_action():
 def test_requires_auth():
     c, _ = _client()
     assert c.get("/api/v1/authority").status_code in (401, 403)
+
+
+# ---- A3.3 enforcement surfaced through /assistant/interpret ----
+
+def test_interpret_carries_the_authority_decision():
+    c, _ = _client()
+    h = _register(c)
+    # an ask-tier action -> confirm
+    out = c.post("/api/v1/assistant/interpret", headers=h,
+                 json={"transcript": "apply to this job"}).json()
+    a = out.get("authority") or {}
+    assert a.get("action_key") == "submit_application"
+    assert a.get("effective_tier") == "ask" and a.get("decision") == "confirm"
+
+
+def test_interpret_authority_reflects_a_user_tightening():
+    c, state = _client()
+    h = _register(c)
+    # user turns submit off -> interpret now refuses it
+    assert c.put("/api/v1/authority/submit_application", headers=h,
+                 json={"tier": "never"}).status_code == 200
+    out = c.post("/api/v1/assistant/interpret", headers=h,
+                 json={"transcript": "apply to this job"}).json()
+    assert (out.get("authority") or {}).get("decision") == "refuse"
+
+
+def test_interpret_leaves_read_intents_ungated():
+    c, _ = _client()
+    h = _register(c)
+    out = c.post("/api/v1/assistant/interpret", headers=h,
+                 json={"transcript": "show my matches"}).json()
+    # a navigate/read intent carries no authority gate
+    assert out.get("authority") in (None, {})

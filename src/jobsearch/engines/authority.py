@@ -177,6 +177,86 @@ def default_authority_profile(user_id: str) -> AuthorityProfile:
     return AuthorityProfile(user_id=user_id)
 
 
+#: How assistant intents map onto catalog action keys (A3.3 enforcement). An intent NOT
+#: listed here resolves to no gated agent action — it's a read / navigate / analyze / focus
+#: intent, implicitly ``may``, and :func:`gate` returns None (the assistant just runs it).
+INTENT_TO_ACTION: dict[str, str] = {
+    "research_company": "research_company",
+    "legitimacy_check": "verify_posting",
+    "web_search": "web_search",
+    "info_search": "web_search",
+    "search_jobs": "discover_jobs",
+    "get_job_details": "read_job_source",
+    "strengthen_resume": "strengthen_resume",
+    "edit_document": "edit_document",
+    "edit_inline": "edit_document",
+    "doc_format_edit": "edit_document",
+    "refresh_metric": "edit_document",
+    "apply": "submit_application",
+}
+
+#: ``start_playbook`` carries the real action in its ``playbook`` slot; resolve through this.
+#: A playbook not listed (walk_matches, upload, download, design, practice) is a may-tier
+#: guide/read flow and stays ungated.
+PLAYBOOK_TO_ACTION: dict[str, str] = {
+    "apply_job": "submit_application",
+    "auto_apply": "authorize_external_task",
+    "tailor": "tailor_resume",
+    "connect_source": "connect_source",
+    "bullets": "edit_document",
+}
+
+
+def intent_action_key(intent: str, slots: Optional[dict] = None) -> Optional[str]:
+    """The catalog action an interpreted intent would perform, or None when the intent is a
+    read/navigate/analyze flow that needs no authority gate. ``start_playbook`` resolves
+    through its ``playbook`` slot."""
+    slots = slots or {}
+    if intent == "start_playbook":
+        return PLAYBOOK_TO_ACTION.get(str(slots.get("playbook", "")))
+    return INTENT_TO_ACTION.get(intent)
+
+
+def gate(profile: Optional[AuthorityProfile], intent: str, slots: Optional[dict] = None,
+         ctx: Optional[dict] = None) -> Optional[dict]:
+    """A3.3 — resolve an interpreted intent against the user's authority profile.
+
+    Returns None when the intent maps to no gated action (it just runs). Otherwise a dict the
+    interpret response carries: ``action_key``, ``label``, ``group``, ``effective_tier``, a
+    ``decision`` ∈ {run, confirm, refuse}, and a ``reason``. ``may`` → run; ``never`` → refuse
+    (with a reason, locked ones noted); ``ask`` → a matching enabled delegation rule makes it
+    ``run`` (``mode=delegated`` + ``rule_id``), otherwise ``confirm``. The floor is enforced by
+    :func:`effective_tier`, so a system-floored action still asks even if a user set it to may."""
+    key = intent_action_key(intent, slots)
+    if key is None:
+        return None
+    d = CATALOG_BY_KEY[key]
+    tier = effective_tier(profile, key)
+    out: dict = {"action_key": key, "label": d.label, "group": d.group,
+                 "effective_tier": tier.value}
+    if tier == _MAY:
+        out["decision"] = "run"
+        out["reason"] = f"{d.label} runs without asking."
+        return out
+    if tier == _NEVER:
+        out["decision"] = "refuse"
+        out["reason"] = (f"{d.label} is set to never"
+                         + (" and is locked by the system" if d.locked else "")
+                         + " in your authority settings.")
+        return out
+    # ask — a bounded delegation rule can pre-authorize it; otherwise a live confirm.
+    decision = authorize(profile, key, ctx)
+    if decision is not None and decision.mode == "delegated":
+        out["decision"] = "run"
+        out["mode"] = "delegated"
+        out["rule_id"] = decision.rule_id
+        out["reason"] = f"A delegation rule authorizes {d.label} automatically."
+    else:
+        out["decision"] = "confirm"
+        out["reason"] = f"{d.label} needs your confirmation first."
+    return out
+
+
 def policy_coverage() -> dict[str, str]:
     """Assert the catalog covers every gating ``confirm_policy`` category (the drift guard),
     and return the category→catalog-key mapping. Raises ``ValueError`` on a gap."""

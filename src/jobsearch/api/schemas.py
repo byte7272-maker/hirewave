@@ -1360,6 +1360,12 @@ class InterpretResponse(BaseModel):
     # The interpreter's decision trail, present only when the request set context.debug.
     # Diagnostics for tuning comprehension; the client ignores it in normal operation.
     debug: dict = Field(default_factory=dict)
+    # A3.3 — the authority decision for the resolved intent, against the user's profile:
+    # {action_key, label, group, effective_tier, decision ∈ run|confirm|refuse, reason,
+    # (mode=delegated, rule_id when a delegation rule authorized an ask-tier action)}. Empty
+    # when the intent maps to no gated action (a read/navigate/analyze flow — it just runs).
+    # The client renders may→run / ask→confirm / never→refuse from `decision`.
+    authority: dict = Field(default_factory=dict)
 
 
 class ObserveActionRequest(BaseModel):

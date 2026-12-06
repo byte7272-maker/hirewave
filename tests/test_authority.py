@@ -17,6 +17,8 @@ from jobsearch.engines.authority import (
     can_delegate,
     default_authority_profile,
     effective_tier,
+    gate,
+    intent_action_key,
     policy_coverage,
     validate_override,
 )
@@ -95,6 +97,60 @@ def test_authorize_ask_with_matching_delegation_rule():
     prof.delegation_rules[0].enabled = False
     assert authorize(prof, "submit_application",
                      {"role_family": "infrastructure", "trust": 85, "salary": 160000}) is None
+
+
+# ---- A3.3 enforcement: resolve an interpreted intent against the profile ----
+
+def test_intent_action_key_maps_intents_and_playbooks():
+    assert intent_action_key("start_playbook", {"playbook": "apply_job"}) == "submit_application"
+    assert intent_action_key("start_playbook", {"playbook": "auto_apply"}) == "authorize_external_task"
+    assert intent_action_key("start_playbook", {"playbook": "tailor"}) == "tailor_resume"
+    assert intent_action_key("research_company", {}) == "research_company"
+    assert intent_action_key("get_job_details", {}) == "read_job_source"
+    # a read/navigate flow maps to no gated action
+    assert intent_action_key("navigate", {"section": "matches"}) is None
+    assert intent_action_key("start_playbook", {"playbook": "walk_matches"}) is None
+
+
+def test_gate_runs_may_confirms_ask_refuses_never():
+    prof = default_authority_profile("u")
+    # may -> run, no prompt
+    may = gate(prof, "start_playbook", {"playbook": "tailor"})
+    assert may["effective_tier"] == "may" and may["decision"] == "run"
+    # ask -> confirm
+    ask = gate(prof, "start_playbook", {"playbook": "apply_job"})
+    assert ask["action_key"] == "submit_application"
+    assert ask["effective_tier"] == "ask" and ask["decision"] == "confirm"
+    # a read/navigate intent is ungated (just runs)
+    assert gate(prof, "navigate", {"section": "matches"}) is None
+
+
+def test_gate_never_is_refused_with_reason():
+    prof = default_authority_profile("u")
+    prof.tiers["submit_application"] = ActionTier.never   # user turned it off
+    out = gate(prof, "start_playbook", {"playbook": "apply_job"})
+    assert out["decision"] == "refuse" and "never" in out["reason"]
+
+
+def test_gate_floor_holds_even_if_user_set_may():
+    # A system-floored action can't be loosened to may — effective_tier ignores the bad
+    # override, so gate still asks.
+    prof = default_authority_profile("u")
+    prof.tiers["submit_application"] = ActionTier.may     # below ask floor -> invalid
+    out = gate(prof, "start_playbook", {"playbook": "apply_job"})
+    assert out["effective_tier"] == "ask" and out["decision"] == "confirm"
+
+
+def test_gate_delegation_rule_authorizes_an_ask_action():
+    prof = default_authority_profile("u")
+    prof.delegation_rules.append(DelegationRule(
+        action_key="submit_application", predicate={"role_families": ["infrastructure"], "min_trust": 70}))
+    out = gate(prof, "start_playbook", {"playbook": "apply_job"},
+               {"role_family": "infrastructure", "trust": 85})
+    assert out["decision"] == "run" and out["mode"] == "delegated" and out["rule_id"]
+    # a context the rule doesn't cover still asks
+    out2 = gate(prof, "start_playbook", {"playbook": "apply_job"}, {"role_family": "sales", "trust": 85})
+    assert out2["decision"] == "confirm"
 
 
 def test_profile_round_trips_through_sql(tmp_path):
