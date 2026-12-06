@@ -277,6 +277,29 @@ def _llm_profile(name, depth, combined, fetched, llm) -> Optional[CompanyProfile
                   "url": s.get("url", "")} for s in fetched if s.get("url")])
 
 
+def recite_profile(profile: CompanyProfile) -> dict:
+    """A5.3 — the conversational recital: overview + the 2–3 most relevant recent items + the
+    top seeker signal, then an OFFER of sources / more news / the full profile. Links are
+    offered on demand, never dumped up front. Returns {reply, headline, offer}."""
+    name = profile.name or "this company"
+    parts: list[str] = []
+    if profile.overview:
+        parts.append(profile.overview.strip())
+    for n in profile.news[:3]:
+        why = f" — {n.why_it_matters}" if n.why_it_matters else ""
+        parts.append(f"Recently: {n.title}{why}.")
+    if profile.seeker_signals:
+        parts.append(profile.seeker_signals[0])
+    if not parts:
+        parts.append(f"I couldn't find enough public detail on {name} to summarize confidently yet.")
+    offer = {
+        "prompt": "Want the sources, more news, or the full profile?",
+        "options": ["sources", "more news", "full profile"],
+    }
+    return {"headline": f"Here's what I found on {name}.",
+            "reply": " ".join(parts), "offer": offer}
+
+
 def build_profile(name: str, *, depth: str = "quick", settings=None, sources=None,
                   search=None, fetch=None, llm=None, limit: int = 6) -> CompanyProfile:
     """Research a company → a cited, relevance-filtered profile (A5.2).

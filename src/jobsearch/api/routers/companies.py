@@ -1,0 +1,78 @@
+"""A5.3 — Company Intelligence API: a cited company profile for the assistant + the UI.
+
+``GET /companies/{company}/profile`` returns the profile plus a ready-to-speak recital
+(overview + the 2–3 most relevant recent items + the top seeker signal) and an offer of
+sources / more news / the full profile — links on demand, never dumped up front.
+
+Reading public data is a may-tier action (no A3 confirm). A cache hit is always served
+instantly. A LIVE build still needs the user's ``web_research`` consent (the P185 scope that
+governs any web fetch); without it this soft-gates — returning the quick lookup links and an
+offer to turn research on — rather than failing.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Query, status
+
+from jobsearch.api.deps import CurrentUser, StateDep
+from jobsearch.engines.research import (
+    build_profile,
+    get_cached_profile,
+    recite_profile,
+    store_profile,
+)
+from jobsearch.models import AUTOMATION_SCOPES
+
+router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+
+#: Path placeholders that mean "resolve the company from the focused match" (via ?job_id=).
+_FOCUSED = {"", "_", "focused", "current", "this"}
+
+
+def _research_llm(state):
+    """The premium LLM for cite-and-verify synthesis, or None → deterministic extraction."""
+    return getattr(state.resume_assistant, "_premium", None)
+
+
+def _response(profile, *, cached: bool) -> dict:
+    out = {"company": profile.name, "needs_permission": False, "cached": cached,
+           "profile": profile.model_dump(mode="json")}
+    out.update(recite_profile(profile))
+    return out
+
+
+@router.get("/{company}/profile")
+def company_profile(
+    company: str, user: CurrentUser, state: StateDep,
+    depth: str = Query("quick", description="quick | deep"),
+    job_id: str = Query("", description="resolve the company from this focused match when `company` is a placeholder"),
+) -> dict:
+    name = (company or "").strip()
+    if name.lower() in _FOCUSED:
+        job = state.jobs.get(job_id) if job_id else None
+        name = (job.company if job is not None else "").strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "no company to look up")
+    depth = depth if depth in ("quick", "deep") else "quick"
+
+    # 1. Cache first — a same-day profile is free and instant, no gating.
+    cached = get_cached_profile(state.companies, name, depth=depth)
+    if cached is not None:
+        return _response(cached, cached=True)
+
+    # 2. A live build fetches the web, which needs the web_research consent (soft gate).
+    if not state.assistant.has(user.id, "web_research"):
+        from jobsearch.engines.assistant import company_lookup
+
+        return {
+            "company": name, "needs_permission": True, "scope": "web_research",
+            "permission_prompt": AUTOMATION_SCOPES["web_research"],
+            "reply": (f"I can research {name} for you, but web research is off right now. "
+                      "Want me to turn it on? You approve each search."),
+            "links": company_lookup.lookup_links(name),
+            "profile": None, "cached": False,
+        }
+
+    profile = build_profile(name, depth=depth, settings=state.settings, llm=_research_llm(state))
+    store_profile(state.companies, profile)
+    return _response(profile, cached=False)
