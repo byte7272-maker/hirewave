@@ -1,0 +1,98 @@
+"""A5.2 — the company profile builder: research → cited, relevance-filtered synthesis.
+
+The grounding discipline (same as A2.4, applied to research): every news item carries a
+resolvable source url, a claim the sources don't support is dropped not shipped, the news
+feed is relevance-filtered to what a seeker cares about, and depth controls breadth. Works
+offline via injected sources; the LLM path drops any uncited url."""
+
+from __future__ import annotations
+
+from jobsearch.engines.research.company import build_profile
+
+_SRC = [
+    {"url": "https://tc.example/acme-raises",
+     "title": "TechCrunch",
+     "text": ("Acme Corp, headquartered in Austin, Texas, announced it raised $50 million in "
+              "a Series B funding round. Acme is hiring across engineering. The company said "
+              "revenue grew in Q3. Acme also launched a new analytics platform this month.")},
+    {"url": "https://news.example/acme-cfo",
+     "title": "Business News",
+     "text": ("Acme Corp appointed Jane Doe as its new Chief Financial Officer. The appointment "
+              "follows a period of expansion. Unrelated filler sentence about the weather today.")},
+]
+
+
+def test_deterministic_profile_is_grounded_and_filtered():
+    p = build_profile("Acme Corp", depth="quick", sources=_SRC)
+    assert p.name == "Acme Corp" and p.slug == "acme"
+    # every news item has a resolvable url drawn from the fetched sources
+    allowed = {s["url"] for s in _SRC}
+    assert p.news and all(n.url in allowed and n.category for n in p.news)
+    # seeker-relevant categories came through, weather filler dropped
+    cats = {n.category for n in p.news}
+    assert "funding" in cats
+    assert all(c in ("funding", "hiring", "layoffs", "m_and_a", "legal", "earnings",
+                     "leadership", "product") for c in cats)
+    assert all("weather" not in n.title.lower() for n in p.news)
+    # the leadership item is surfaced when breadth allows (deep)
+    deep_cats = {n.category for n in build_profile("Acme Corp", depth="deep", sources=_SRC).news}
+    assert "leadership" in deep_cats
+    # sources list backs the profile
+    assert {s["url"] for s in p.sources} == allowed
+    # HQ extracted into the snapshot; a growth seeker-signal fired
+    assert "Austin" in (p.snapshot.get("hq", "") or "")
+    assert any("Growing" in s or "growing" in s.lower() for s in p.seeker_signals)
+
+
+def test_quick_caps_news_and_deep_widens():
+    quick = build_profile("Acme Corp", depth="quick", sources=_SRC)
+    deep = build_profile("Acme Corp", depth="deep", sources=_SRC)
+    assert len(quick.news) <= 3
+    assert len(deep.news) >= len(quick.news)
+    # deep keeps full leadership; quick trims it
+    assert deep.depth == "deep" and quick.depth == "quick"
+
+
+def test_layoffs_surface_a_caution_signal():
+    src = [{"url": "https://news.example/acme-cuts", "title": "News",
+            "text": "Acme Corp will lay off 500 employees amid a restructuring, the company said."}]
+    p = build_profile("Acme Corp", sources=src)
+    assert any(n.category == "layoffs" for n in p.news)
+    assert any("layoff" in s.lower() or "stability" in s.lower() for s in p.seeker_signals)
+
+
+def test_empty_sources_yield_an_honest_profile_not_invention():
+    p = build_profile("Ghost Co", sources=[])
+    assert p.news == [] and p.sources == []
+    assert "Ghost Co" in p.overview and "confidently" in p.overview  # says it couldn't, no fiction
+
+
+class _FakeLLM:
+    def __init__(self, reply):
+        self._reply = reply
+
+    def complete(self, prompt):
+        return self._reply
+
+
+def test_llm_path_drops_an_uncited_url():
+    # the LLM cites one real source url and one it invented; the invented one is dropped.
+    reply = (
+        '{"overview": "Acme makes analytics.", "one_liner": "Analytics company", '
+        '"industry": "Software", "snapshot": {"hq": "Austin"}, '
+        '"seeker_signals": ["Growing"], "news": ['
+        '{"date": "2026-11", "title": "Acme raised $50M", "why_it_matters": "growth", '
+        '"category": "funding", "source": "TechCrunch", "url": "https://tc.example/acme-raises"}, '
+        '{"date": "2026-11", "title": "Acme opens Mars office", "why_it_matters": "x", '
+        '"category": "hiring", "source": "Fake", "url": "https://invented.example/fake"}]}')
+    p = build_profile("Acme Corp", sources=_SRC, llm=_FakeLLM(reply))
+    urls = {n.url for n in p.news}
+    assert "https://tc.example/acme-raises" in urls
+    assert "https://invented.example/fake" not in urls   # uncited -> dropped
+    assert p.overview == "Acme makes analytics."
+
+
+def test_llm_garbage_falls_back_to_deterministic():
+    p = build_profile("Acme Corp", sources=_SRC, llm=_FakeLLM("not json at all"))
+    # fell back: still a grounded profile from the sources
+    assert p.news and all(n.url for n in p.news)
