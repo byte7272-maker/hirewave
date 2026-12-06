@@ -73,6 +73,8 @@ class AutomationEngine:
         settings: Optional[Settings] = None,
         max_submissions_per_hour: int = 15,
         notifier: Optional[Callable[[Notification], None]] = None,
+        receipt_writer: Optional[Callable[["ApplicationContext", str, SubmissionResult], None]] = None,
+        duplicate_guard: Optional[Callable[["ApplicationContext"], Optional[str]]] = None,
     ) -> None:
         self.settings = settings or get_settings()
         mode = self.settings.automation_mode
@@ -85,6 +87,11 @@ class AutomationEngine:
         ]
         self._limiter = _RateLimiter(max_submissions_per_hour, 3600.0)
         self._notifier = notifier
+        # B2 — write one immutable receipt per attempt, and block an identical re-submit.
+        # Both are injected (None in unit tests), so the engine stays decoupled from the
+        # receipt store; the policy lives in AppState where the data is in scope.
+        self._receipt_writer = receipt_writer
+        self._dup_guard = duplicate_guard
 
     def select_adapter(self, ctx: ApplicationContext) -> Optional[ApplicationAdapter]:
         explicit = ctx.extra.get("platform")
@@ -121,6 +128,26 @@ class AutomationEngine:
                     message=(f"Held for your approval: {len(held)} claim(s) aren't backed by "
                              "verified evidence yet. A delegated submission uses only verified "
                              "facts — review and accept them to send."),
+                )
+
+        # 1c. Duplicate-submit guard (B2): a prior receipt for this exact (user, job, content)
+        # within the window blocks a repeat — the Authority "never submit duplicates" rule. It
+        # runs BEFORE the adapter so nothing is sent; no new receipt is written (the original
+        # stands).
+        if self._dup_guard is not None:
+            dup_id = None
+            try:
+                dup_id = self._dup_guard(ctx)
+            except Exception:  # noqa: BLE001 — a guard hiccup must not block a real submission
+                dup_id = None
+            if dup_id:
+                app.record_event("duplicate_submit_blocked", receipt_id=dup_id)
+                return SubmissionResult(
+                    success=False,
+                    platform=(self.select_adapter(ctx).platform if self.select_adapter(ctx) else ""),
+                    requires_manual=False,
+                    message=("You already submitted this exact application to this job recently — "
+                             "I'm not sending a duplicate."),
                 )
 
         # 2. Adapter selection.
@@ -161,6 +188,16 @@ class AutomationEngine:
             result.fallback_url = result.fallback_url or adapter.fallback_url(ctx.job)
 
         self._finalize(ctx, adapter, result)
+
+        # B2 — write one immutable receipt for this attempt (success, fallback, OR failure),
+        # so the audit trail is complete. Never let a receipt failure break the submission the
+        # user already made.
+        if self._receipt_writer is not None:
+            try:
+                self._receipt_writer(ctx, adapter.platform, result)
+            except Exception as exc:  # noqa: BLE001
+                app.record_event("receipt_write_failed", error=str(exc)[:200])
+
         return result
 
     def _finalize(

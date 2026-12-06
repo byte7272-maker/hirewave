@@ -344,7 +344,9 @@ class AppState:
             recorder=self.assistant.record,
         )
         self.automation = AutomationEngine(
-            settings=self.settings, notifier=self.notifications.add
+            settings=self.settings, notifier=self.notifications.add,
+            receipt_writer=self._write_submission_receipt,
+            duplicate_guard=self._duplicate_submission_guard,
         )
         # Out-of-band reminders (SMS / web push / email) for the review checkpoint
         # and automation events, with quiet hours + a daily digest.
@@ -367,6 +369,110 @@ class AppState:
         )
         # Boot-time guard: catch an encryption-key mismatch across services early.
         self._verify_cipher_canary()
+
+    def _receipt_inputs(self, ctx):
+        """Assemble the receipt pieces from a submission context (B2): the exact submitted
+        documents (snapshotted + hashed), the A2.4 attributed claims as answers, the posting's
+        provenance + trust, and the authorization. Cached on ``ctx.extra`` so the duplicate
+        guard and the receipt write don't build it twice."""
+        cached = ctx.extra.get("_receipt_inputs") if isinstance(ctx.extra, dict) else None
+        if cached is not None:
+            return cached
+        from jobsearch.engines.matching.scoring import trust_score
+        from jobsearch.models import AnswerRecord, ProvenanceRecord, ReceiptAuthorization
+        from jobsearch.models.common import utcnow
+
+        eng = self.receipt_engine
+        documents = []
+        r = ctx.resume
+        if r is not None:
+            documents.append(eng.snapshot_doc(
+                doc_type="resume", doc_id=r.id,
+                version=(getattr(r, "active_version", 0) or getattr(r, "version", 1)),
+                title=(r.target_role or r.original_filename or "résumé"),
+                format=getattr(getattr(r, "format", None), "value", "markdown"),
+                text=(r.rendered_text or "")))
+        cl = ctx.cover_letter
+        if cl is not None:
+            documents.append(eng.snapshot_doc(
+                doc_type="cover_letter", doc_id=cl.id,
+                version=(getattr(cl, "active_version", 0) or getattr(cl, "version", 1)),
+                title="cover letter", format="markdown", text=(cl.content or "")))
+
+        answers = []
+        for c in (ctx.claims or []):
+            status = c.status if c.status in ("sourced", "needs_check") else "proposed"
+            answers.append(AnswerRecord(
+                question=(c.note or "claim"), answer=c.text, source="generated",
+                evidence_ids=list(c.evidence_ids), status=status))
+
+        v = self.verifications.get(ctx.job.id)
+        try:
+            tr = trust_score(ctx.job, v)
+            trust, signals = tr.score, list(tr.signals)
+        except Exception:  # noqa: BLE001 — trust is best-effort context
+            trust, signals = None, []
+        prov = ProvenanceRecord(
+            source=(ctx.job.source_display or ctx.job.source_platform or ""),
+            source_url=(ctx.job.source_url or ctx.job.url or ""),
+            discovered_via=str(ctx.extra.get("discovered_via", "search")),
+            trust=trust, trust_signals=signals,
+            jd_captured=not bool(getattr(ctx.job, "description_inferred", False)))
+
+        scopes = []
+        try:
+            scopes = list(self.assistant.get_consent(ctx.application.user_id).scopes)
+        except Exception:  # noqa: BLE001
+            scopes = []
+        if ctx.delegated:
+            auth = ReceiptAuthorization(
+                mode="delegated", approved_by="rule",
+                rule_id=str(ctx.extra.get("rule_id", "")),
+                rule_summary=str(ctx.extra.get("rule_summary", "")),
+                confidence=ctx.extra.get("confidence"), consent_scopes=scopes,
+                approved_at=utcnow().isoformat())
+        else:
+            auth = ReceiptAuthorization(
+                mode="user_approved", approved_by="user", consent_scopes=scopes,
+                approved_at=utcnow().isoformat())
+
+        inputs = {"documents": documents, "answers": answers,
+                  "provenance": prov, "authorization": auth}
+        if isinstance(ctx.extra, dict):
+            ctx.extra["_receipt_inputs"] = inputs
+        return inputs
+
+    def _duplicate_submission_guard(self, ctx):
+        """Return a prior receipt id when this exact application was already submitted to this
+        job recently, else None (B2 — run before the adapter)."""
+        try:
+            inputs = self._receipt_inputs(ctx)
+            dup = self.receipt_engine.is_duplicate_submission(
+                ctx.application.user_id, ctx.job.id, inputs["documents"], inputs["answers"])
+            return dup.receipt_id if dup.is_duplicate else None
+        except Exception:  # noqa: BLE001 — never block a real submission on a guard error
+            return None
+
+    def _write_submission_receipt(self, ctx, platform: str, result) -> None:
+        """Write one immutable receipt for a submission attempt (B2). Maps the adapter outcome
+        to a delivery status; a ReceiptInvariantError (a proposed claim reached here) is logged
+        rather than raised — the automation engine already guarded its own hard wall upstream."""
+        from jobsearch.engines.receipts import ReceiptInvariantError
+
+        inputs = self._receipt_inputs(ctx)
+        status = ("submitted" if result.success
+                  else "manual_fallback" if result.requires_manual else "failed")
+        try:
+            self.receipt_engine.record(
+                user_id=ctx.application.user_id, application_id=ctx.application.id,
+                job_id=ctx.job.id, job_title=ctx.job.title, company=ctx.job.company,
+                channel=platform, delivery_status=status, delivery_detail=(result.message or ""),
+                provenance=inputs["provenance"], documents=inputs["documents"],
+                answers=inputs["answers"], authorization=inputs["authorization"],
+                delegated=ctx.delegated)
+        except ReceiptInvariantError as exc:
+            self.log_error(ctx.application.user_id, "receipt_invariant", str(exc),
+                           context=ctx.application.id)
 
     def _verify_cipher_canary(self) -> None:
         """Detect an encryption-key mismatch between services sharing this database.

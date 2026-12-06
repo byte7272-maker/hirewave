@@ -94,6 +94,35 @@ def test_void_is_append_only():
     assert c.get(f"/api/v1/applications/{r.application_id}/receipt", headers=h).status_code == 404
 
 
+def test_submitting_writes_a_receipt_and_a_resubmit_is_blocked():
+    """End-to-end through the real submission path: one submit writes one receipt; an
+    identical re-submit is blocked by the duplicate guard and writes no second receipt."""
+    c, _ = _client()
+    h = _register(c, email="flow@demo.com")
+    c.put("/api/v1/users/me/profile", headers=h, json={"skills": ["Python"]})
+    c.post("/api/v1/job-search/run", headers=h, json={"role": "python engineer", "location": "NYC", "remote": True})
+    job_id = c.get("/api/v1/jobs", headers=h).json()[0]["id"]
+    resume = c.post("/api/v1/resumes/upload", headers=h,
+                    files={"file": ("cv.md", b"# CV\nSenior Python engineer.", "text/markdown")}).json()
+    c.put(f"/api/v1/resumes/{resume['id']}", headers=h, json={"approved": True})
+    app = c.post("/api/v1/applications", headers=h,
+                 json={"job_posting_id": job_id, "resume_id": resume["id"]}).json()
+
+    first = c.put(f"/api/v1/applications/{app['id']}/submit", headers=h, json={}).json()
+    assert first["success"] is True
+    rec = c.get(f"/api/v1/applications/{app['id']}/receipt", headers=h).json()
+    assert rec["delivery_status"] == "submitted"
+    assert rec["authorization"]["mode"] == "user_approved"
+    assert rec["documents"] and rec["documents"][0]["content_hash"]
+    assert rec["all_claims_supported"] is True
+    assert c.get("/api/v1/receipts", headers=h).json()["count"] == 1
+
+    # an identical re-submit is refused, and no second receipt is written
+    again = c.put(f"/api/v1/applications/{app['id']}/submit", headers=h, json={}).json()
+    assert again["success"] is False and "duplicate" in again["message"].lower()
+    assert c.get("/api/v1/receipts", headers=h).json()["count"] == 1
+
+
 def test_requires_auth():
     c, _ = _client()
     assert c.get("/api/v1/receipts").status_code in (401, 403)
