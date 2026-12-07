@@ -108,6 +108,21 @@ def test_research_extracts_hq_stock_headlines_feedback_rank():
     assert "fortune 500" in out["rank"].lower() or "largest" in out["rank"].lower()
 
 
+def test_denav_strips_nav_chrome_but_keeps_real_sentences():
+    # Heading/menu bleeding into body with no punctuation must not survive into facts.
+    noisy = ("Follow Follow About Michaila Michaila lives in North Carolina and loves to "
+             "expand her travel knowledge.")
+    facts = web_research._facts(noisy)
+    assert facts and facts[0].startswith("Michaila lives")
+    assert "Follow" not in facts[0] and "About" not in facts[0]
+    # ambiguous leading words that are NOT chrome (followed by a number/lowercase) survive
+    assert web_research._denav("About 200 employees work in Austin.").startswith("About 200")
+    assert web_research._denav("Back pay was awarded.").startswith("Back pay")
+    assert web_research._denav("News of the merger broke today.").startswith("News of")
+    # a genuine non-adjacent repeat is left intact
+    assert web_research._denav("New York New York is a city.").startswith("New York New York")
+
+
 def test_research_out_shape_has_new_fields_via_endpoint():
     _, c = _app()
     h = _auth(c)

@@ -49,10 +49,45 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
+# Navigation / CTA chrome that bleeds into body text when a site's menu or heading abuts a
+# sentence with no punctuation (e.g. "Follow Follow About Acme Acme builds …"). Stripped only
+# when it LEADS a fragment, so a real sentence like "About 200 employees …" is untouched.
+_LEAD_NAV_RE = re.compile(
+    r"^(?:\s*(?:"
+    # strong CTAs — unambiguous chrome, stripped even before lowercase/number
+    r"follow|subscribe[d]?|menu|log\s?in|logout|sign\s?in|sign\s?up|signin|signup|register|"
+    r"newsletter|checkout|cart|toggle|navigation|read\s+more|learn\s+more|get\s+started|"
+    r"view\s+all|skip\s+to\s+(?:main\s+)?content|accept(?:\s+(?:all|cookies))?|about\s+us|contact\s+us"
+    # ambiguous words — only chrome when a Capitalized word follows (a menu of proper nouns),
+    # so "About 200 employees", "Back pay was awarded", "News of the merger" survive
+    r"|(?:about|home|search|contact|share|shop|blog|news|back|next|previous|close)(?=\s+(?-i:[A-Z]))"
+    r")\b[\s:–—-]*)+",
+    re.I,
+)
+# A word repeated back-to-back (heading immediately followed by the same word in body,
+# e.g. "Follow Follow", "Acme Acme") collapses to one. Only CONSECUTIVE repeats, so
+# "New York New York" (no adjacent duplicate) is left alone.
+_DUP_WORD_RE = re.compile(r"\b(\w+)(?:\s+\1\b)+", re.I)
+
+
+def _denav(sentence: str) -> str:
+    """Drop leading navigation/CTA chrome and collapse back-to-back duplicate words."""
+    s = _DUP_WORD_RE.sub(r"\1", sentence)
+    s = _LEAD_NAV_RE.sub("", s)
+    # a leading nav run may have exposed a fresh duplicate ("… About Acme Acme builds")
+    s = _DUP_WORD_RE.sub(r"\1", s)
+    return s.strip()
+
+
 def _sentences(text: str) -> list[str]:
     # split on newlines and sentence boundaries; keep it simple and robust
     parts = re.split(r"(?<=[.!?])\s+|\n+|\s{2,}|•|\|", text)
-    return [p.strip() for p in parts if p and p.strip()]
+    out: list[str] = []
+    for p in parts:
+        p = _denav(p.strip())
+        if p:
+            out.append(p)
+    return out
 
 
 def _extract_leaders(text: str) -> list[dict]:
