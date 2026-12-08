@@ -10284,3 +10284,25 @@ Render it at the **top of the landing/dashboard**, above the existing tiles, as 
 - The quick ⇄ deep toggle re-fetches and widens the profile.
 - When web research is off, the panel shows the soft-gate prompt + a one-tap enable and still renders the quick links — never a dead end.
 - The assistant speaks the recital and offers sources/more news/full profile on demand; "is this company legit?" leads with the posting's trust signals.
+
+---
+
+## P363 — ⚠ SINGLE PURPOSE: salary-aware natural-language job search
+
+**Do only this. Change nothing else.** The assistant can now pull a **pay range** out of a spoken/typed job search and the backend filters on it. Wire the search path so "search for IT director jobs with $150k+" (or "marketing manager roles between $90k and $120k", "remote python jobs over 130k near Austin", "roles paying $50/hr") runs a real, salary-filtered search.
+
+**A. Interpret.** `POST /api/v1/assistant/interpret` with `{transcript}` returns `intent:"search_jobs"` whose `slots` may now carry — in addition to `query` and `location` — **`salary_min`** and/or **`salary_max`** (annual USD integers; hourly phrasings are annualized for you). Either, both, or neither may be present.
+
+**B. Run the search.** `POST /api/v1/job-search/run` now accepts **`salary_min`** and **`salary_max`** alongside `role`/`location`/`remote`/`sources`. Pass the slots straight through (`role` = `query`). The response (`AggregationOut`) gains, **only when a salary filter was applied**:
+- `salary_min` / `salary_max` — echoed back (null when no filter).
+- `salary_matched` — count of surfaced jobs whose **listed** pay meets the range.
+- `salary_unknown` — count of surfaced jobs that **listed no salary** (these are kept, not dropped).
+- `matched_job_ids` is already trimmed: jobs with a **known** salary outside the range are removed; unlisted-salary jobs remain.
+
+**C. Surface it honestly.** When `salary_min`/`salary_max` came back non-null, show the active pay filter as a chip ("$150k+", "$90k–$120k", "≤ $100k") with a one-tap clear that re-runs without it. Lead the result header with the honest split: e.g. **"14 roles meet your $150k+ ask · 9 more didn't list pay"** using `salary_matched` / `salary_unknown`. Render the unlisted-pay jobs in the same list (optionally a subtle "pay not listed" tag) — never hide a role just because the posting omitted salary. If `salary_matched == 0`, say so plainly and offer to widen or drop the filter.
+
+### Acceptance
+- Saying/typing a pay ask ("IT director jobs over $150k") runs a search that returns only jobs clearing the floor **plus** unlisted-pay jobs, with the counts shown.
+- A range ("$90k to $120k") and a ceiling ("under $100k") both work; an hourly ask ("$50/hr") filters on the annualized figure.
+- The active pay filter is visible and one-tap clearable; clearing re-runs the search unfiltered.
+- A search with no pay phrase behaves exactly as before (salary fields null, nothing filtered).

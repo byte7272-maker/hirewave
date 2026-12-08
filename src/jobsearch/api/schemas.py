@@ -1268,6 +1268,8 @@ class JobSearchRunRequest(BaseModel):
     location: str = ""
     remote: Optional[bool] = None
     sources: Optional[list[str]] = None  # empty/None = all enabled sources
+    salary_min: Optional[int] = None     # annual USD floor; filters out lower-paying known salaries
+    salary_max: Optional[int] = None     # annual USD ceiling
 
 
 class SavedSearchCreate(BaseModel):
@@ -1293,6 +1295,13 @@ class AggregationOut(BaseModel):
     #: results, so a repeat search of an existing role isn't reported as empty.
     matched_job_ids: list[str] = Field(default_factory=list)
     drafts_prepared: int = 0  # if the draft_prep assistant is enabled
+    #: When a salary filter was applied: echo + how the surfaced jobs split. Jobs with a
+    #: known salary below the floor (or above the ceiling) are dropped from matched_job_ids;
+    #: jobs that list no salary are kept but counted here so the UI can distinguish them.
+    salary_min: Optional[int] = None
+    salary_max: Optional[int] = None
+    salary_matched: Optional[int] = None    # surfaced jobs whose listed pay meets the range
+    salary_unknown: Optional[int] = None     # surfaced jobs that listed no salary (kept)
 
 
 class PrepareDraftsRequest(BaseModel):

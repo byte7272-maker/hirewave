@@ -1258,6 +1258,14 @@ def _extract_search_query(t: str) -> Optional[dict]:
     if mloc:
         location = mloc.group(1).strip(" .,").title()
         work = work[:mloc.start()].strip()
+    # A salary ask ("$150k+", "paying 120-160k", "under $90/hr", "at least $130k a year") →
+    # a min/max filter, stripped from the query so the pay figure doesn't pollute the
+    # title search.
+    from jobsearch.engines.sourcing.salary_query import parse_salary_range
+
+    salary = parse_salary_range(work)
+    if salary:
+        work = work.replace(salary["matched"], " ").strip()
     # Drop placeholders ("something") and a now-dangling preposition ("in product management").
     work = _SEARCH_PLACEHOLDER_RE.sub(" ", work)
     work = re.sub(r"^(?:in|for|within|around|at|of)\b\s*", "", work).strip()
@@ -1268,20 +1276,26 @@ def _extract_search_query(t: str) -> Optional[dict]:
     alts = parse_alternatives(work or t)
     query = " or ".join(alts).strip()
     if len(query) < 2:
-        # Bare "roles near Charlotte" with no descriptive term still searches that location.
-        if location:
+        # Bare "roles near Charlotte" / "jobs paying $150k+" with no descriptive term still
+        # searches on that location or salary alone.
+        if location or salary:
             query = "jobs"
         else:
             return None
     # If what's left is really a section/document ("find my résumé", "show matches"),
     # let the navigation matcher handle it instead of searching for that word — unless a
-    # location qualifier made it unambiguously a search ("roles near Charlotte", where the
-    # bare noun "roles" also happens to be a synonym for the matches section).
-    if not location and (_match_section(query) or _doc_target(query)):
+    # location or salary qualifier made it unambiguously a search ("roles near Charlotte",
+    # where the bare noun "roles" also happens to be a synonym for the matches section).
+    if not location and not salary and (_match_section(query) or _doc_target(query)):
         return None
     out = {"query": query}
     if location:
         out["location"] = location
+    if salary:
+        if salary.get("salary_min") is not None:
+            out["salary_min"] = salary["salary_min"]
+        if salary.get("salary_max") is not None:
+            out["salary_max"] = salary["salary_max"]
     return out
 
 
@@ -1745,7 +1759,7 @@ _LLM_SYSTEM = (
 _INTENT_HELP: dict[str, str] = {
     "navigate": "go to / open / take me to a page or section. slot section ∈ "
                 "{matches, documents, applications, auto_apply, interview, inbox, connect, design, dashboard}.",
-    "search_jobs": "find job postings by title/keyword/location. slots: query, location.",
+    "search_jobs": "find job postings by title/keyword/location, optionally a pay range. slots: query, location, salary_min, salary_max.",
     "research_company": "look into, vet, or check if a company/posting is legit/real. slot: query (company).",
     "focus_document": "jump to / spotlight / improve a part of the open résumé or cover letter, "
                       "or review one section. slots: section (summary|experience|education|skills|…), target.",
@@ -1807,6 +1821,8 @@ _LLM_FEWSHOT: list[tuple[str, str, dict]] = [
     ("take me somewhere i can apply automatically", "navigate", {"section": "auto_apply"}),
     ("pull up roles near Charlotte", "search_jobs", {"query": "roles", "location": "Charlotte"}),
     ("find me something in product management", "search_jobs", {"query": "product management"}),
+    ("search for IT director jobs paying at least $150k", "search_jobs", {"query": "IT director", "salary_min": 150000}),
+    ("find marketing manager roles between $90k and $120k", "search_jobs", {"query": "marketing manager", "salary_min": 90000, "salary_max": 120000}),
     ("what did you find for me today", "whats_new", {}),
     ("how do i come across in interviews", "navigate", {"section": "interview"}),
     ("is this company for real", "research_company", {}),

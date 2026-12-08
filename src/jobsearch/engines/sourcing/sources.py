@@ -27,6 +27,8 @@ class JobQuery:
     location: str = ""
     remote: Optional[bool] = None
     limit: int = 25
+    salary_min: Optional[int] = None   # annual USD floor the caller wants (sources may ignore)
+    salary_max: Optional[int] = None   # annual USD ceiling
 
 
 @runtime_checkable

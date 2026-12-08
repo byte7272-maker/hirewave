@@ -50,6 +50,35 @@ def _out(r: AggregationResult) -> AggregationOut:
     )
 
 
+def _apply_salary_filter(state, out: AggregationOut, want_min, want_max) -> None:
+    """Trim the surfaced job ids to those meeting the salary ask, in place.
+
+    Jobs with a known salary outside the range are dropped; jobs with no listed salary are
+    kept and counted separately so the caller can be honest about them. All postings remain
+    stored — only this search's surfaced set is filtered."""
+    from jobsearch.engines.sourcing.salary_query import salary_matches
+
+    out.salary_min, out.salary_max = want_min, want_max
+    matched = unknown = 0
+
+    def _keep(job_id: str) -> bool:
+        nonlocal matched, unknown
+        job = state.jobs.get(job_id)
+        verdict = salary_matches(getattr(job, "salary_range", None), want_min, want_max) if job else None
+        if verdict is True:
+            matched += 1
+            return True
+        if verdict is None:
+            unknown += 1
+            return True          # keep unlabeled pay, but count it
+        return False             # known salary out of range → drop
+
+    kept = {jid for jid in out.matched_job_ids if _keep(jid)}
+    out.matched_job_ids = [jid for jid in out.matched_job_ids if jid in kept]
+    out.job_ids = [jid for jid in out.job_ids if jid in kept]
+    out.salary_matched, out.salary_unknown = matched, unknown
+
+
 @router.post("/run", response_model=AggregationOut)
 def run_search(body: JobSearchRunRequest, user: CurrentUser, state: StateDep) -> AggregationOut:
     """Search across the configured job sites now and ingest new postings.
@@ -61,12 +90,18 @@ def run_search(body: JobSearchRunRequest, user: CurrentUser, state: StateDep) ->
     if not body.role.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "role is required")
     _record_search(state, user.id, body.role, body.location, body.remote)  # remember it
-    query = JobQuery(role=body.role, location=body.location, remote=body.remote)
+    query = JobQuery(role=body.role, location=body.location, remote=body.remote,
+                     salary_min=body.salary_min, salary_max=body.salary_max)
     result = state.aggregator.search(
         query, sources_filter=set(body.sources) if body.sources else None, owner_id=user.id)
     if result.ingested:  # real jobs arrived — clear the seeded sample matches
         _clear_user_samples(state, user.id)
     out = _out(result)
+    # Salary ask ("IT director jobs over $150k") → drop surfaced jobs whose KNOWN pay misses
+    # the range; keep jobs that list no salary (don't silently hide a good role for an absent
+    # label) but count them so the client can say "N meet your range, M didn't list pay".
+    if body.salary_min is not None or body.salary_max is not None:
+        _apply_salary_filter(state, out, body.salary_min, body.salary_max)
     # If the user enabled draft-prep, auto-prepare drafts for new strong matches.
     if result.ingested and state.assistant.has(user.id, "draft_prep"):
         out.drafts_prepared = len(state.draft_prep.run(user.id))
