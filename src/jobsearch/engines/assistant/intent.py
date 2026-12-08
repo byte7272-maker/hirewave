@@ -69,7 +69,8 @@ _SECTIONS = {
     # connect is matched BEFORE inbox so "the email connect section" / "email sources"
     # resolves to the sources page, not the mail inbox (both mention "email").
     "connect": ("connect", "connections", "integrations", "sources", "email sources",
-                "email source", "job sources", "accounts"),
+                "email source", "job sources", "accounts", "job sites", "job site",
+                "job boards", "job board", "connected sites", "site connections"),
     "inbox": ("inbox", "email", "mailbox"),
     "community": ("community", "people"),
     "dashboard": ("dashboard", "home", "overview"),
@@ -81,7 +82,10 @@ _PLAYBOOKS = {
                        "connect icloud", "connect outlook", "add a job source", "connect a job source",
                        "connect a new email account", "add an email account", "add an email address",
                        "add a new email", "link my email", "set up an email", "add an email source",
-                       "use my email for applications", "connect an email account"),
+                       "use my email for applications", "connect an email account",
+                       # job-site connectors live in the same unified Connect hub
+                       "connect a job site", "connect a job board", "connect a site", "add a job site",
+                       "connect my job sites", "connect job sites", "link a job site"),
     "auto_apply": ("set up auto apply", "auto apply", "apply for me", "automate applications",
                    "automate applying"),
     "walk_matches": ("walk through my matches", "walk my matches", "go through my matches",
@@ -937,6 +941,25 @@ _EMAIL_OBJ_RE = re.compile(r"\b(e-?mail|mailbox|gmail|icloud|outlook|inbox|hotma
 _EMAIL_ADDRESS_RE = re.compile(r"\bemail address(?:es)?\b|\bmy e-?mail\b")
 # Providers named as an ACCOUNT to connect.
 _PROVIDER_RE = re.compile(r"\b(gmail|icloud|outlook|yahoo|hotmail)\b")
+# Job-SITE providers (a board session to connect) and the generic "job site(s)/board(s)" noun.
+# These share the unified Connect hub with email sources, but connect via the browser-session
+# flow (cookies, never a password) rather than an email OAuth.
+_JOBSITE_PROVIDER_RE = re.compile(
+    r"\b(linkedin|indeed|glassdoor|zip\s?recruiter|dice|monster|wellfound|angel\s?list|"
+    r"lever|greenhouse|workday|simply\s?hired|career\s?builder)\b", re.I)
+_JOBSITE_OBJ_RE = re.compile(r"\bjob\s*(?:site|sites|board|boards)\b", re.I)
+_SITE_CANON = {
+    "zip recruiter": "ziprecruiter", "career builder": "careerbuilder",
+    "angel list": "angellist", "simply hired": "simplyhired",
+}
+
+
+def _canon_site(name: str) -> str:
+    """Canonical lowercase provider id (e.g. 'zip recruiter' -> 'ziprecruiter')."""
+    n = re.sub(r"\s+", " ", (name or "").strip().lower())
+    return _SITE_CANON.get(n, n.replace(" ", ""))
+
+
 _SOURCE_OBJ_RE = re.compile(
     r"\b(source|sources|integration|integrations|connection|connections|account|accounts|provider|feed)\b"
 )
@@ -1020,7 +1043,10 @@ def _manage_action(t: str, context: dict) -> Optional[IntentResult]:
     if not (add or rem or chg or setv):
         return None
     email = bool(_EMAIL_OBJ_RE.search(t))
-    is_source = bool(_SOURCE_OBJ_RE.search(t)) or bool(_PROVIDER_RE.search(t))
+    email_prov_m = _PROVIDER_RE.search(t)
+    jobsite_m = _JOBSITE_PROVIDER_RE.search(t)
+    jobsite = bool(jobsite_m) or bool(_JOBSITE_OBJ_RE.search(t))
+    is_source = bool(_SOURCE_OBJ_RE.search(t)) or bool(email_prov_m) or jobsite
     address = bool(_EMAIL_ADDRESS_RE.search(t))
     doc = _doc_target(t)
     doc_ctx = bool(doc) or bool(_DOC_CTX_RE.search(t))
@@ -1046,16 +1072,30 @@ def _manage_action(t: str, context: dict) -> Optional[IntentResult]:
     if _NAV_VERB_RE.search(t):
         return None
 
-    # 2) Connect / add an email ACCOUNT or a job source -> the connect playbook.
+    # 2) Connect / add an email ACCOUNT or a job site -> the unified Connect hub playbook.
+    #    Tag which channel (email vs job_site) and the specific provider when named, so the
+    #    assistant can deep-link straight to that connector ("connect my glassdoor account"
+    #    -> Connect ▸ Job sites ▸ Glassdoor).
     if add and (is_source or email):
-        return IntentResult("start_playbook", 0.85, {"playbook": "connect_source"})
+        slots: dict = {"playbook": "connect_source"}
+        if jobsite:
+            slots["channel"] = "job_site"
+            if jobsite_m:
+                slots["site"] = _canon_site(jobsite_m.group(1))
+        elif email or email_prov_m:
+            slots["channel"] = "email"
+            if email_prov_m:
+                slots["site"] = _canon_site(email_prov_m.group(1))
+        return IntentResult("start_playbook", 0.85, slots)
 
-    # 3) Remove / change an email ACCOUNT or source -> the connect section (manage).
+    # 3) Remove / change an email ACCOUNT or job site -> the Connect hub (manage).
     if (rem or chg) and is_source:
-        return IntentResult(
-            "navigate", 0.85,
-            {"section": "connect", "manage": "remove" if rem else "change"},
-        )
+        slots = {"section": "connect", "manage": "remove" if rem else "change"}
+        if jobsite:
+            slots["channel"] = "job_site"
+            if jobsite_m:
+                slots["site"] = _canon_site(jobsite_m.group(1))
+        return IntentResult("navigate", 0.85, slots)
 
     # 4) Bare, ambiguous email change ("change the email") with no address/source/doc
     #    signal -> ask which they mean instead of guessing wrong (the reported bug).
@@ -1823,6 +1863,10 @@ _LLM_FEWSHOT: list[tuple[str, str, dict]] = [
     ("find me something in product management", "search_jobs", {"query": "product management"}),
     ("search for IT director jobs paying at least $150k", "search_jobs", {"query": "IT director", "salary_min": 150000}),
     ("find marketing manager roles between $90k and $120k", "search_jobs", {"query": "marketing manager", "salary_min": 90000, "salary_max": 120000}),
+    ("connect my glassdoor account", "start_playbook", {"playbook": "connect_source", "channel": "job_site", "site": "glassdoor"}),
+    ("connect glassdoor", "start_playbook", {"playbook": "connect_source", "channel": "job_site", "site": "glassdoor"}),
+    ("hook up my linkedin", "start_playbook", {"playbook": "connect_source", "channel": "job_site", "site": "linkedin"}),
+    ("connect my job sites", "start_playbook", {"playbook": "connect_source", "channel": "job_site"}),
     ("what did you find for me today", "whats_new", {}),
     ("how do i come across in interviews", "navigate", {"section": "interview"}),
     ("is this company for real", "research_company", {}),

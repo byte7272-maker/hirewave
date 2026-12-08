@@ -1039,36 +1039,46 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         ],
     },
     "connect": {
-        "purpose": "Connect the email accounts and job boards Project Harbor pulls jobs from.",
+        "purpose": "Connect your search across platforms — the email accounts and the job sites "
+                   "Jobully pulls jobs from (and can apply through). Wherever you search, the more you "
+                   "connect, the more Jobully can find, verify, and compete for you.",
         "current": "the selected connected source",
         "walkthrough": "connect_source",
         "actions": [
-            _action("Connect an email account", "connect", ["email", "source"], "start_playbook", {"playbook": "connect_source"}),
-            _action("Remove a source", "remove", ["email", "source"], "navigate", {"section": "connect", "manage": "remove"},
+            _action("Connect a job site", "connect", ["job_site", "source"], "start_playbook",
+                    {"playbook": "connect_source", "channel": "job_site"}),
+            _action("Connect an email account", "connect", ["email", "source"], "start_playbook",
+                    {"playbook": "connect_source", "channel": "email"}),
+            _action("Remove a source", "remove", ["source"], "navigate", {"section": "connect", "manage": "remove"},
                     confirm="Disconnect this source?"),
         ],
         "controls": [
-            {"label": "Add email source", "does": "Connect a mailbox (Gmail/iCloud/Outlook). Up to 5 sources."},
-            {"label": "Connected list", "does": "Your connected addresses — remove any to free a slot."},
+            {"label": "Add job site", "does": "Connect a job site (LinkedIn, Indeed, Glassdoor, ZipRecruiter…). "
+                                              "You sign in on the site itself — Jobully stores only the session, never your password."},
+            {"label": "Add email source", "does": "Connect a mailbox (Gmail/iCloud/Outlook) so Jobully reads your job alerts. Up to 5."},
+            {"label": "Connected list", "does": "Everything you've connected — job sites and email accounts. Remove any to free it up."},
         ],
         "offers": [
-            _offer("Want me to walk you through connecting an email account?",
-                   "start_playbook", {"playbook": "connect_source"}),
+            _offer("Want me to connect a job site so Jobully can search and apply there — LinkedIn, Indeed, Glassdoor?",
+                   "start_playbook", {"playbook": "connect_source", "channel": "job_site"}),
         ],
         # Ordered walkthrough the generic runtime narrates + highlights, step by step
         # (so the connect flow never goes silent). Each step: say + what to highlight,
         # and wait=true where the user must act before continuing.
         "steps": [
-            {"say": "This is Connect — where you add the email accounts Project Harbor pulls jobs from. You can connect up to 5.",
+            {"say": "This is Connect — one place to link your search across platforms: your job sites and your "
+                    "email accounts. The more you connect, the more Jobully can find, verify, and compete for you.",
+             "highlight": "Add job site"},
+            {"say": "To connect a job site, tap Add job site and pick one — LinkedIn, Indeed, Glassdoor, ZipRecruiter. "
+                    "You sign in on the site's own page; Jobully keeps only the session, never your password.",
+             "highlight": "Add job site", "wait": True},
+            {"say": "To pull jobs from your inbox too, tap Add email source and choose your provider — Gmail, iCloud, "
+                    "or Outlook. Same deal: you sign in yourself, I never see your password.",
              "highlight": "Add email source"},
-            {"say": "Start by tapping Add email source, then choose your provider — Gmail, iCloud, or Outlook.",
-             "highlight": "Add email source"},
-            {"say": "You'll sign in on the provider's own page and approve read access. I never see or handle your password — you sign in yourself.",
-             "highlight": "Add email source", "wait": True},
-            {"say": "Once it's connected, your address shows up in your connected list here. Add another any time, up to 5.",
+            {"say": "Everything you connect shows up in your connected list here — add or remove any time.",
              "highlight": "Connected list"},
         ],
-        # Count of connected sources (length of GET /integrations), capped at 5.
+        # Count of connected sources (length of GET /integrations), capped at 5 for email.
         "readouts": [
             {"key": "connected", "label": "Connected sources", "source": "length", "highlight": "Connected list"},
         ],

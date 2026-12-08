@@ -10306,3 +10306,33 @@ Render it at the **top of the landing/dashboard**, above the existing tiles, as 
 - A range ("$90k to $120k") and a ceiling ("under $100k") both work; an hourly ask ("$50/hr") filters on the annualized figure.
 - The active pay filter is visible and one-tap clearable; clearing re-runs the search unfiltered.
 - A search with no pay phrase behaves exactly as before (salary fields null, nothing filtered).
+
+---
+
+## P364 — ⚠ SINGLE PURPOSE: the unified Connect hub (email + job sites)
+
+**Do only this. Change nothing else.** Today "Connect" (`/dashboard/connect`) holds only **email** sources, while the **job-site connectors** (LinkedIn, Indeed, Glassdoor, ZipRecruiter…) are buried under **Auto-apply** ("Connect any site"). Users can't find them and the assistant couldn't route to them. Make **Connect one hub for both**, matching the Jobully promise — *"connecting your search across platforms."*
+
+**A. Nav + framing.** Keep the **Connect** menu item but make it unmistakably the place for **both** email accounts **and** job sites (e.g. subtitle "Email + job sites" or a short descriptor). Page header uses the brand voice: lead line *"Connect your search across platforms."* and a sub: *"The more you connect, the more Jobully can find, verify, and compete for you."* Do **not** delete the Auto-apply "Connect any site" entry point — have it **link to this Connect hub** (single source of truth) rather than hosting its own connect UI.
+
+**B. Two sections on `/dashboard/connect`.**
+1. **Job sites** (lead section — it's the headline promise). A grid of common sites — **LinkedIn, Indeed, Glassdoor, ZipRecruiter** (+ Dice, Monster) — each a "Connect" card showing connected state. Connect flow = the existing browser-session pairing:
+   - `POST /api/v1/auto-apply/sessions/connect-intent {provider}` → `{code, provider, status, expires_at}`.
+   - Guide the user to sign in **on the site itself** via the capture helper; **poll** `GET /api/v1/auto-apply/sessions/connect-intent/{code}` until `status==="connected"` (or `expired`).
+   - List connected sites: `GET /api/v1/auto-apply/sessions`. Disconnect: `DELETE /api/v1/auto-apply/sessions/{provider}`.
+   - **Trust copy, verbatim intent:** "You sign in on the site's own page — Jobully stores only the session, never your password." (This is true of the backend: cookies only.)
+2. **Email sources.** The existing `/integrations` flow (Gmail / iCloud / Outlook, up to 5). Keep as-is, just restyled into this hub.
+
+**C. Connected list.** One combined list of everything connected — job sites and email accounts — each with a Remove. Show the email cap (N/5) only on the email side.
+
+**D. Assistant deep-link (the fix for "connect my glassdoor account").** The assistant now emits `start_playbook` with `slots: {playbook:"connect_source", channel:"email"|"job_site", site?:"glassdoor"|"linkedin"|"indeed"|"ziprecruiter"|"gmail"|…}`. Handle it:
+- Route to `/dashboard/connect`.
+- If `channel==="job_site"`: open the **Job sites** section; if `site` is present, **start that site's connect intent immediately** (or focus/pre-select its card) so "connect my glassdoor account" lands the user one tap from done.
+- If `channel==="email"`: open the **Email sources** section (pre-select the provider when `site` is gmail/icloud/outlook).
+- If no `channel`: just open the hub at the top.
+
+### Acceptance
+- The Connect menu visibly covers **both** email and job sites; the job-site section is the lead and lists LinkedIn/Indeed/Glassdoor/ZipRecruiter.
+- Connecting a job site runs the session-pairing flow end to end (intent → sign-in on the site → poll → connected), shows the "never your password" line, and the site then appears in the connected list; Remove disconnects it.
+- Saying **"connect my glassdoor account"** to the assistant opens Connect ▸ Job sites with Glassdoor's connect already starting; "connect my email" opens the email section.
+- Auto-apply's "Connect any site" now links here instead of hosting a separate connect UI. Email cap still shows N/5.

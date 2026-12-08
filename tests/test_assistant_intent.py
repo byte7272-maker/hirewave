@@ -359,6 +359,45 @@ def test_connect_email_variants_resolve_to_connect_source():
         assert r.slots.get("playbook") == "connect_source", (phrase, r.slots)
 
 
+def test_connect_job_site_resolves_with_channel_and_site():
+    # The unified Connect hub covers job sites too. These previously dead-ended (the
+    # connect matcher was email-only); now each starts connect_source tagged as a job-site
+    # connect, capturing the specific site when named so the assistant can deep-link.
+    cases = {
+        "connect glassdoor": "glassdoor",
+        "connect to glassdoor": "glassdoor",
+        "add glassdoor": "glassdoor",
+        "connect my glassdoor account": "glassdoor",
+        "connect my indeed account": "indeed",
+        "link my linkedin": "linkedin",
+        "connect ziprecruiter": "ziprecruiter",
+    }
+    for phrase, site in cases.items():
+        r = interpret(phrase)
+        assert r.intent == "start_playbook", (phrase, r.intent)
+        assert r.slots.get("playbook") == "connect_source", (phrase, r.slots)
+        assert r.slots.get("channel") == "job_site", (phrase, r.slots)
+        assert r.slots.get("site") == site, (phrase, r.slots)
+
+
+def test_connect_generic_job_sites_has_channel_no_site():
+    for phrase in ("connect my job sites", "connect a job board", "where do i connect job sites"):
+        r = interpret(phrase)
+        assert r.intent == "start_playbook" and r.slots.get("playbook") == "connect_source", (phrase, r.slots)
+        assert r.slots.get("channel") == "job_site" and "site" not in r.slots, (phrase, r.slots)
+
+
+def test_connect_email_tagged_as_email_channel():
+    assert interpret("connect my email").slots.get("channel") == "email"
+    assert interpret("connect gmail").slots.get("site") == "gmail"
+
+
+def test_disconnect_job_site_navigates_to_connect_manage():
+    r = interpret("disconnect glassdoor")
+    assert r.intent == "navigate" and r.slots.get("section") == "connect"
+    assert r.slots.get("manage") == "remove" and r.slots.get("site") == "glassdoor"
+
+
 def test_email_connect_section_navigates_to_connect_not_inbox():
     # "email" appears in both the inbox and the connect intents; the connect/sources
     # page must win when the user asks for the connect section.
