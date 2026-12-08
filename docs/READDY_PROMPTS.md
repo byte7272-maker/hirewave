@@ -10316,9 +10316,13 @@ Render it at the **top of the landing/dashboard**, above the existing tiles, as 
 **A. Nav + framing.** Keep the **Connect** menu item but make it unmistakably the place for **both** email accounts **and** job sites (e.g. subtitle "Email + job sites" or a short descriptor). Page header uses the brand voice: lead line *"Connect your search across platforms."* and a sub: *"The more you connect, the more Jobully can find, verify, and compete for you."* Do **not** delete the Auto-apply "Connect any site" entry point — have it **link to this Connect hub** (single source of truth) rather than hosting its own connect UI.
 
 **B. Two sections on `/dashboard/connect`.**
-1. **Job sites** (lead section — it's the headline promise). A grid of common sites — **LinkedIn, Indeed, Glassdoor, ZipRecruiter** (+ Dice, Monster) — each a "Connect" card showing connected state. Connect flow = the existing browser-session pairing:
+1. **Job sites** (lead section — it's the headline promise). Render the card grid from **`GET /api/v1/auto-apply/providers`** → `{providers:[{id,label,login_url,category,connected}]}` (the canonical list — LinkedIn, Indeed, Glassdoor, ZipRecruiter, Dice, Monster, Greenhouse, Workday — so you never hardcode sites or login URLs; `connected` drives the card state). Connect flow = the existing browser-session pairing:
    - `POST /api/v1/auto-apply/sessions/connect-intent {provider}` → `{code, provider, status, expires_at}`.
-   - Guide the user to sign in **on the site itself** via the capture helper; **poll** `GET /api/v1/auto-apply/sessions/connect-intent/{code}` until `status==="connected"` (or `expired`).
+   - **Capture path (product decision 2026-12-08 — "Both"):** present **two** ways to complete the sign-in, never a terminal/CLI step:
+     1. **Open in the desktop app** (primary) — deep-link into the Hirewave desktop app's embedded browser, which opens the provider's own login and captures the session automatically.
+     2. **Add the browser extension** (fallback, for users not on the desktop app) — the "Hirewave Connect" extension does the same capture in the user's browser.
+     The CLI (`python -m jobsearch.connect`) is a developer-only escape hatch — **do not surface it to job seekers.**
+   - After the user signs in via either path, **poll** `GET /api/v1/auto-apply/sessions/connect-intent/{code}` until `status==="connected"` (or `expired`).
    - List connected sites: `GET /api/v1/auto-apply/sessions`. Disconnect: `DELETE /api/v1/auto-apply/sessions/{provider}`.
    - **Trust copy, verbatim intent:** "You sign in on the site's own page — Jobully stores only the session, never your password." (This is true of the backend: cookies only.)
 2. **Email sources.** The existing `/integrations` flow (Gmail / iCloud / Outlook, up to 5). Keep as-is, just restyled into this hub.

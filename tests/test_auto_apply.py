@@ -373,6 +373,23 @@ def test_api_requires_auth():
     client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
     assert client.get("/api/v1/auto-apply/grants").status_code == 401
     assert client.get("/api/v1/auto-apply/sessions").status_code == 401
+    assert client.get("/api/v1/auto-apply/providers").status_code == 401
+
+
+def test_api_providers_catalog_reflects_connected_state():
+    client, h = _client_and_token()
+    out = client.get("/api/v1/auto-apply/providers", headers=h).json()
+    by_id = {p["id"]: p for p in out["providers"]}
+    # the sites the Connect hub advertises are present with real login URLs
+    for pid in ("linkedin", "indeed", "glassdoor", "ziprecruiter"):
+        assert pid in by_id and by_id[pid]["login_url"].startswith("https://")
+        assert by_id[pid]["connected"] is False
+    # once a session is connected, the catalog reflects it
+    client.post("/api/v1/auto-apply/sessions", headers=h,
+                json={"provider": "glassdoor", "storage_state": "{\"cookies\":[]}", "label": "me"})
+    after = {p["id"]: p for p in client.get("/api/v1/auto-apply/providers", headers=h).json()["providers"]}
+    assert after["glassdoor"]["connected"] is True
+    assert after["linkedin"]["connected"] is False
 
 
 def test_api_connect_session_never_returns_secret():

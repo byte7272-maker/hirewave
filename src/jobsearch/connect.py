@@ -33,16 +33,9 @@ _DEFAULT_API = os.environ.get(
     "HIREWAVE_API_BASE", "https://hirewave-production-3db3.up.railway.app"
 )
 
-# Real provider login pages — you authenticate here, on their own site.
-_LOGIN_URLS = {
-    "linkedin": "https://www.linkedin.com/login",
-    "indeed": "https://secure.indeed.com/account/login",
-    "glassdoor": "https://www.glassdoor.com/profile/login_input.htm",
-    "ziprecruiter": "https://www.ziprecruiter.com/authn/login",
-    "dice": "https://www.dice.com/dashboard/login",
-    "greenhouse": "https://app.greenhouse.io/users/sign_in",
-    "workday": "https://www.workday.com/en-us/signin.html",
-}
+# Real provider login pages — you authenticate here, on their own site. Single source of
+# truth is the shared registry, so the CLI, the Connect hub, and the extension never drift.
+from jobsearch.engines.automation.providers import LOGIN_URLS as _LOGIN_URLS
 
 
 def submit(api_base: str, code: str, provider: str, storage_state: str, label: str) -> dict:

@@ -101,6 +101,17 @@ def list_sessions(user: CurrentUser, state: StateDep) -> list[BrowserSessionOut]
     return [_session_out(s) for s in state.auto_apply.list_sessions(user.id)]
 
 
+@router.get("/providers")
+def list_providers(user: CurrentUser, state: StateDep) -> dict:
+    """The job sites a user can connect — label, real login URL, category, and whether they
+    already have a connected session. One source of truth for the Connect hub so it renders
+    real cards instead of a hardcoded list. Read-only."""
+    from jobsearch.engines.automation.providers import provider_catalog
+
+    connected = {s.provider for s in state.auto_apply.list_sessions(user.id)}
+    return {"providers": provider_catalog(connected)}
+
+
 @router.post("/sessions/connect-intent")
 def create_connect_intent(
     body: ConnectIntentRequest, user: CurrentUser, state: StateDep
