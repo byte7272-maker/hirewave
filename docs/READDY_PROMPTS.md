@@ -10430,3 +10430,42 @@ One source: `GET /api/v1/reminders/prefs` / `PUT /api/v1/reminders/prefs`. Toggl
 - Toggling **new-match** and **auto-apply** notices + channels persists via `/reminders/prefs`;
   enabling push subscribes with the VAPID key; a test notice arrives on the enabled channels.
 - Quiet hours and the daily digest are editable and reflected back.
+
+---
+
+## P367 — Assistant speaks to the job providers (and sets Jobully apart)
+
+**Why:** when a user asks about a site they use ("tell me about ZipRecruiter", "how does
+Jobully compare to Indeed", "why Jobully over LinkedIn"), the assistant should speak to that
+provider *and* make Jobully's case — turning every "which site is better?" into a Jobully
+differentiation moment.
+
+**Intent:** `/api/v1/assistant/interpret` now returns `intent:"explain_provider"` with
+`slots.provider` (e.g. `ziprecruiter`, `indeed`, `linkedin`, `glassdoor`, `dice`, `monster`,
+`greenhouse`, `workday`). Handle it like `research_company`: on `explain_provider`, call the
+content endpoint below and render the answer.
+
+**Content:** `GET /api/v1/assistant/provider-positioning?provider=<id>` (auth) →
+```
+{ provider, brand, known,
+  label, summary, for_seekers[], common_gaps[],
+  jobully_edge: [{key, title, detail}],   // the differentiators that answer this site's gaps
+  pitch,                                    // ready-to-speak prose: speaks to the site, then sets Jobully apart
+  differentiators[] }                       // present on the generic (no-provider) answer
+```
+- Omit `provider` to get the generic **"why Jobully"** answer (`differentiators[]` + `pitch`).
+- `brand` is already stealth/public-resolved — render `pitch`/titles as-is, don't hardcode "Jobully".
+- `known:false` still returns a usable generic pitch (never a dead end).
+
+**Render:** speak/show `pitch` as the lead, then a tidy two-part card:
+- **"{label} at a glance"** — `summary` + `for_seekers` (what it does), and `common_gaps` framed softly
+  ("some users find…").
+- **"Where Jobully goes further"** — the `jobully_edge` list (title + detail).
+Surface this anywhere a provider is named: the assistant answer, the Connect hub's per-site card
+("Why connect this through Jobully?"), and the empty-state when a user has only one site connected.
+
+### Acceptance
+- Asking the assistant "tell me about ZipRecruiter" / "why Jobully over Indeed" returns the
+  provider's at-a-glance + the Jobully-edge card, sourced from `/provider-positioning`.
+- The Connect hub's site cards can show a one-line "why through Jobully" from the same endpoint.
+- No brand string is hardcoded — it comes from the response `brand`/`pitch`.

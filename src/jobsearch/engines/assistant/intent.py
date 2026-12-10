@@ -22,6 +22,9 @@ INTENTS = {
     "confirm", "decline",
     "stop", "pause", "continue", "next", "back", "repeat", "skip", "cancel",
     "choose", "navigate", "start_playbook", "save", "search_jobs", "research_company",
+    # speak to a job PROVIDER (LinkedIn/Indeed/ZipRecruiter/…): what it is, where it falls
+    # short, and how Jobully sets itself apart — the positioning answer, not company research.
+    "explain_provider",
     "web_search", "sync_documents", "archive", "edit_document",
     # within-document: jump to + highlight a section/keyword; refresh a stale metric from the
     # web; understand + freshness-check the summary; walk the WHOLE résumé section by section
@@ -960,6 +963,34 @@ def _canon_site(name: str) -> str:
     return _SITE_CANON.get(n, n.replace(" ", ""))
 
 
+# "Speak to the provider" — informational/comparative talk ABOUT a job site, so the
+# assistant can set Jobully apart. Distinct from connecting one (that's _manage_action)
+# and from researching a specific EMPLOYER (_research_company).
+_PROVIDER_INFO_CUE_RE = re.compile(
+    r"\b(tell me about|what(?:'s| is| are)|how (?:does|good|is)|thoughts on|opinion on|"
+    r"any good|worth it|legit|better than|compare|comparison|versus|vs\.?|difference between|"
+    r"instead of|stack(?:s)? up|why (?:use |choose |pick )?)", re.I)
+# Connect/manage cues that mean "hook up this site", which _manage_action owns — never
+# treat those as an explain request.
+_PROVIDER_CONNECT_CUE_RE = re.compile(
+    r"\b(connect|link|add|hook up|sign in to|log ?in to|disconnect|remove|unlink)\b", re.I)
+
+
+def _explain_provider(t: str) -> Optional["IntentResult"]:
+    """Match 'tell me about ZipRecruiter', 'how does Jobully compare to Indeed',
+    'why Jobully over LinkedIn', 'is Dice any good' → explain_provider {provider}."""
+    m = _JOBSITE_PROVIDER_RE.search(t)
+    if m is None:
+        return None
+    if _PROVIDER_CONNECT_CUE_RE.search(t):
+        return None  # "connect my glassdoor" belongs to _manage_action
+    # Need an informational/comparative cue, or an explicit brand comparison ("jobully vs X").
+    brand_cmp = re.search(r"\bjob?ully\b", t, re.I) is not None
+    if not (_PROVIDER_INFO_CUE_RE.search(t) or brand_cmp):
+        return None
+    return IntentResult("explain_provider", 0.85, {"provider": _canon_site(m.group(1))})
+
+
 _SOURCE_OBJ_RE = re.compile(
     r"\b(source|sources|integration|integrations|connection|connections|account|accounts|provider|feed)\b"
 )
@@ -1517,6 +1548,13 @@ def _deterministic(text: str, context: dict) -> IntentResult:
     if mm is not None:
         return mm
 
+    # speak to a job PROVIDER ("tell me about ZipRecruiter", "how does Jobully compare to
+    # Indeed", "why Jobully over LinkedIn") → the positioning answer. Checked before web/
+    # info/company so a named job site with an info cue wins over a generic web lookup.
+    ep = _explain_provider(t)
+    if ep is not None:
+        return ep
+
     # general open-web search ("search the web for …", "google …", "find information
     # about …", "what's the latest on …") — a web lookup, not a job search or company
     # lookup. Checked before research_company/search_jobs so the explicit web cue wins.
@@ -1801,6 +1839,10 @@ _INTENT_HELP: dict[str, str] = {
                 "{matches, documents, applications, auto_apply, interview, inbox, connect, design, dashboard}.",
     "search_jobs": "find job postings by title/keyword/location, optionally a pay range. slots: query, location, salary_min, salary_max.",
     "research_company": "look into, vet, or check if a company/posting is legit/real. slot: query (company).",
+    "explain_provider": "talk ABOUT a job SITE/board (LinkedIn, Indeed, Glassdoor, ZipRecruiter, "
+                        "Dice, Monster, Greenhouse, Workday) — what it is, how good it is, or how "
+                        "Jobully compares to it / why use Jobully with it. slot: provider. NOT for "
+                        "connecting one (that's a connect playbook) or researching an employer.",
     "focus_document": "jump to / spotlight / improve a part of the open résumé or cover letter, "
                       "or review one section. slots: section (summary|experience|education|skills|…), target.",
     "refresh_metric": "check whether the résumé's figures/stats/numbers are still current, "
@@ -1870,6 +1912,11 @@ _LLM_FEWSHOT: list[tuple[str, str, dict]] = [
     ("what did you find for me today", "whats_new", {}),
     ("how do i come across in interviews", "navigate", {"section": "interview"}),
     ("is this company for real", "research_company", {}),
+    ("tell me about ziprecruiter", "explain_provider", {"provider": "ziprecruiter"}),
+    ("how does jobully compare to indeed", "explain_provider", {"provider": "indeed"}),
+    ("why should i use jobully over linkedin", "explain_provider", {"provider": "linkedin"}),
+    ("is dice any good for finding jobs", "explain_provider", {"provider": "dice"}),
+    ("what's the difference between jobully and glassdoor", "explain_provider", {"provider": "glassdoor"}),
     ("put me in front of a recruiter", "connect_expert", {}),
     ("can i talk to a hiring manager for advice", "connect_expert", {}),
     ("what should i fix on my resume", "review_document", {}),
@@ -2177,6 +2224,11 @@ def _reply_for(result: "IntentResult", context: dict) -> str:
     if intent == "research_company":
         c = str(slots.get("company", "")).strip()
         return f"Looking into {c}." if c else "Let me look into that company."
+    if intent == "explain_provider":
+        p = str(slots.get("provider", "")).strip()
+        label = {"ziprecruiter": "ZipRecruiter", "linkedin": "LinkedIn"}.get(p, p.title() or "that site")
+        return f"Here's how Jobully works with {label} — and what sets us apart." if p \
+            else "Here's how Jobully works alongside the job sites you use."
     if intent == "search_jobs":
         q = str(slots.get("query", "")).strip()
         loc = str(slots.get("location", "")).strip()

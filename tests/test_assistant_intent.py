@@ -398,6 +398,31 @@ def test_disconnect_job_site_navigates_to_connect_manage():
     assert r.slots.get("manage") == "remove" and r.slots.get("site") == "glassdoor"
 
 
+def test_explain_provider_speaks_to_the_job_sites():
+    # "Speak to the providers" — informational / comparative talk about a job site, so
+    # the assistant can set Jobully apart. Distinct from connecting one.
+    cases = {
+        "tell me about ziprecruiter": "ziprecruiter",
+        "how does jobully compare to indeed": "indeed",
+        "why should i use jobully over linkedin": "linkedin",
+        "is dice any good": "dice",
+        "what's the difference between jobully and glassdoor": "glassdoor",
+        "jobully vs monster": "monster",
+    }
+    for phrase, prov in cases.items():
+        r = interpret(phrase)
+        assert r.intent == "explain_provider", (phrase, r.intent)
+        assert r.slots.get("provider") == prov, (phrase, r.slots)
+
+
+def test_explain_provider_does_not_steal_connect_or_company_research():
+    # Connecting a site is still a connect playbook, not an explain.
+    assert interpret("connect my glassdoor account").intent == "start_playbook"
+    assert interpret("add linkedin").intent == "start_playbook"
+    # Researching an actual EMPLOYER is still company research, not a provider explainer.
+    assert interpret("tell me about Acme Robotics").intent != "explain_provider"
+
+
 def test_email_connect_section_navigates_to_connect_not_inbox():
     # "email" appears in both the inbox and the connect intents; the connect/sources
     # page must win when the user asks for the connect section.

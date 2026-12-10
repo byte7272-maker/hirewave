@@ -644,6 +644,45 @@ def research_company(
     return out
 
 
+@router.get("/provider-positioning")
+def provider_positioning(
+    user: CurrentUser,
+    state: StateDep,
+    provider: str = Query("", description="provider id (linkedin, indeed, ziprecruiter, …); empty = the generic 'why Jobully' answer"),
+) -> dict:
+    """The assistant's "speak to a job provider" answer (the ``explain_provider`` intent):
+    what the provider is, what it does for seekers, where it commonly falls short, and the
+    Jobully edges that answer that — plus ready-to-speak ``pitch`` prose. With no provider,
+    returns the generic Jobully differentiators. Read-only, no consent gate (static
+    positioning, not a web lookup). Brand-resolved (codename in stealth mode)."""
+    from jobsearch.engines.automation.provider_profiles import (
+        jobully_differentiators,
+        provider_pitch,
+    )
+    from jobsearch.engines.automation.provider_profiles import (
+        provider_positioning as _positioning,
+    )
+
+    brand = state.settings.public_brand
+    pid = (provider or "").strip().lower()
+    if not pid:
+        diffs = jobully_differentiators(brand)
+        return {
+            "provider": "", "brand": brand, "known": False,
+            "differentiators": diffs, "pitch": provider_pitch("", brand=brand),
+        }
+    pos = _positioning(pid, brand=brand)
+    if pos is None:  # a site we don't profile — never a dead end
+        return {
+            "provider": pid, "brand": brand, "known": False,
+            "differentiators": jobully_differentiators(brand),
+            "pitch": provider_pitch(pid, brand=brand),
+        }
+    pos["brand"] = brand
+    pos["known"] = True
+    return pos
+
+
 @router.get("/suggestions", response_model=SuggestionsOut)
 def suggestions(
     user: CurrentUser,
