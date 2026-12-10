@@ -1682,6 +1682,7 @@ class ReminderPrefsOut(BaseModel):
     phone: str
     push_subscription_count: int
     notify_on_apply: bool
+    notify_on_match: bool
     timezone: str
     quiet_hours_enabled: bool
     quiet_start: int
@@ -1700,6 +1701,7 @@ class ReminderPrefsUpdate(BaseModel):
     push_enabled: Optional[bool] = None
     phone: Optional[str] = None
     notify_on_apply: Optional[bool] = None
+    notify_on_match: Optional[bool] = None
     timezone: Optional[str] = None
     quiet_hours_enabled: Optional[bool] = None
     quiet_start: Optional[int] = Field(default=None, ge=0, le=23)

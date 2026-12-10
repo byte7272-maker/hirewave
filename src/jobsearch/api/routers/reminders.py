@@ -29,6 +29,7 @@ def _out(prefs, state) -> ReminderPrefsOut:
         phone=prefs.phone,
         push_subscription_count=len(prefs.push_subscriptions),
         notify_on_apply=prefs.notify_on_apply,
+        notify_on_match=prefs.notify_on_match,
         timezone=prefs.timezone,
         quiet_hours_enabled=prefs.quiet_hours_enabled,
         quiet_start=prefs.quiet_start,

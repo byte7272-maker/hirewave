@@ -49,8 +49,8 @@ class ReminderEngine:
 
     _EDITABLE = (
         "inapp_enabled", "email_enabled", "sms_enabled", "push_enabled", "phone",
-        "notify_on_apply", "timezone", "quiet_hours_enabled", "quiet_start", "quiet_end",
-        "digest_enabled", "digest_hour",
+        "notify_on_apply", "notify_on_match", "timezone", "quiet_hours_enabled",
+        "quiet_start", "quiet_end", "digest_enabled", "digest_hour",
     )
 
     def set_prefs(self, user_id: str, **fields) -> ReminderPrefs:
@@ -125,12 +125,15 @@ class ReminderEngine:
         return hour >= start or hour < end  # wraps midnight
 
     # -- dispatch -----------------------------------------------------------
-    def _dispatch(self, user: User, prefs: ReminderPrefs, *, title: str, body: str, url: str = "", now: Optional[datetime] = None) -> dict:
+    def _dispatch(self, user: User, prefs: ReminderPrefs, *, title: str, body: str, url: str = "", now: Optional[datetime] = None, include_inapp: bool = True) -> dict:
         """Send one message over the enabled channels. SMS + push are suppressed
-        during quiet hours; in-app + email always go through."""
+        during quiet hours; in-app + email always go through. Pass
+        ``include_inapp=False`` when another engine already owns the in-app
+        notification (e.g. the search engine's typed MATCH_FOUND), so this only
+        adds the out-of-band channels and doesn't duplicate the in-app card."""
         quiet = self.in_quiet_hours(prefs, now=now)
         fired: dict[str, int] = {}
-        if prefs.inapp_enabled and self._notify:
+        if include_inapp and prefs.inapp_enabled and self._notify:
             try:
                 self._notify(Notification(user_id=user.id, type=NotificationType.SYSTEM, message=body))
                 fired["inapp"] = 1
@@ -183,6 +186,38 @@ class ReminderEngine:
         sample = ", ".join((titles or [])[:3])
         body = f"{self._brand} auto-applied to {count} job(s)" + (f": {sample}" + ("..." if count > 3 else "") if sample else ".")
         return self._dispatch(user, prefs, now=now, title="New applications submitted", body=body, url=self._assistant_url())
+
+    def notify_matches(
+        self,
+        user_id: str,
+        count: int,
+        role: str = "",
+        top_title: Optional[str] = None,
+        top_company: Optional[str] = None,
+        *,
+        now: Optional[datetime] = None,
+    ) -> dict:
+        """Notify the user — over push/email/SMS — that a scheduled search turned up
+        new matching roles. The in-app MATCH_FOUND card is fired by the search engine,
+        so this adds only the out-of-band channels (``include_inapp=False``). Gated by
+        the ``notify_on_match`` preference and quiet hours."""
+        if count <= 0:
+            return {}
+        prefs = self.get_prefs(user_id)
+        if not prefs.notify_on_match:
+            return {}
+        user = self.users.get(user_id)
+        if user is None:
+            return {}
+        role_label = f" for “{role}”" if role else ""
+        body = f"{self._brand} found {count} new match(es){role_label}"
+        if top_title:
+            body += f" — top: {top_title}" + (f" at {top_company}" if top_company else "")
+        body += "."
+        return self._dispatch(
+            user, prefs, now=now, title="New job matches", body=body,
+            url=self._assistant_url(), include_inapp=False,
+        )
 
     def run_due_reminders(self, *, now: Optional[datetime] = None) -> list[dict]:
         """For every user past their review checkpoint (and not recently nudged),

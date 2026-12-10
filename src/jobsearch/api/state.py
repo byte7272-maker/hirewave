@@ -359,8 +359,10 @@ class AppState:
             notifier=self.notifications.add,
             digest_source=self._build_digest_summary,
         )
-        # Route auto-apply submissions through the reminder channels too.
+        # Route auto-apply submissions + scheduled new-match finds through the
+        # reminder channels (push / email / SMS) too — the "automated feel".
         self.auto_apply.event_notifier = self.reminders.notify_applied
+        self.saved_search.event_notifier = self.reminders.notify_matches
         self.monitoring = MonitoringEngine(
             identifiers=repos.monitored_identifiers,
             findings=repos.exposure_findings,
@@ -542,8 +544,17 @@ class AppState:
             queued = len(self.auto_apply.queue(user_id))
         except Exception:  # noqa: BLE001
             queued = 0
+        # New roles surfaced by the user's scheduled searches in the last day.
+        new_matches = sum(
+            max(0, s.last_new_count or 0)
+            for s in self.saved_search.list(user_id)
+            if s.last_run_at is not None and s.last_run_at >= cutoff
+        )
         review_due = self.reminders.review_due(self.reminders.get_prefs(user_id))
-        return {"submitted_24h": submitted_24h, "queued": queued, "review_due": review_due}
+        return {
+            "submitted_24h": submitted_24h, "queued": queued,
+            "new_matches": new_matches, "review_due": review_due,
+        }
 
     # -- convenience lookups ------------------------------------------------
     def user_by_email(self, email: str) -> Optional[User]:

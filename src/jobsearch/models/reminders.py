@@ -32,6 +32,9 @@ class ReminderPrefs(DomainModel):
 
     # Also nudge on automation events (e.g. "auto-applied to 3 jobs").
     notify_on_apply: bool = True
+    # Nudge over push/email when a scheduled search turns up new matching roles
+    # (the in-app match notification always fires; this gates the out-of-band channels).
+    notify_on_match: bool = True
 
     # Quiet hours: don't send the noisy channels (SMS / push) during these local
     # hours. In-app + email still go through (they're not disruptive).

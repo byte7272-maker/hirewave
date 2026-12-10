@@ -26,12 +26,18 @@ class SavedSearchEngine:
         matching,
         profiles: Repository[UserProfile],
         notifier: Optional[Callable[[Notification], None]] = None,
+        event_notifier: Optional[Callable[[str, int, str, Optional[str], Optional[str]], None]] = None,
     ) -> None:
         self.repo = repo or InMemoryRepository(id_attr="id")
         self.aggregator = aggregator
         self.matching = matching
         self.profiles = profiles
         self._notifier = notifier or (lambda n: None)
+        #: Optional multi-channel notifier(user_id, count, role, top_title, top_company)
+        #: fired when a run turns up new matching roles — the push/email/SMS path, set
+        #: by AppState to the reminder engine. The in-app card is always sent via
+        #: ``_notifier`` regardless; this is additive.
+        self.event_notifier = event_notifier
 
     # -- CRUD ---------------------------------------------------------------
     def create(
@@ -124,3 +130,12 @@ class SavedSearchEngine:
         self._notifier(
             Notification(user_id=search.user_id, type=NotificationType.MATCH_FOUND, message=msg)
         )
+        # Out-of-band nudge (push / email / SMS) honoring the user's reminder prefs.
+        if self.event_notifier:
+            try:
+                self.event_notifier(
+                    search.user_id, len(visible_ids), search.role,
+                    top.title if top else None, top.company if top else None,
+                )
+            except Exception:  # noqa: BLE001 - a channel error never breaks a run
+                pass

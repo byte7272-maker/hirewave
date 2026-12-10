@@ -204,6 +204,31 @@ def test_notify_on_apply_can_be_disabled():
     assert state.reminders.sms.sent == []  # opt-out honored
 
 
+# ---- scheduled new-match notifications ------------------------------------
+def test_saved_search_match_notifies_over_channels_without_duplicating_inapp():
+    state = _state()
+    _user(state)
+    state.reminders.set_prefs("u1", sms_enabled=True, phone="+15551230000", quiet_hours_enabled=False)
+    s = state.saved_search.create("u1", role="Data Scientist", interval_minutes=60)
+    state.saved_search.run(s)  # wired: event_notifier -> reminders.notify_matches
+    # out-of-band channel fired with a match message
+    assert state.reminders.sms.sent and "new match" in state.reminders.sms.sent[-1]["body"].lower()
+    # the in-app MATCH_FOUND card still fires exactly once (reminders don't re-add it)
+    matched = [n for n in state.notifications.find(user_id="u1") if n.type.value == "match_found"]
+    assert len(matched) == 1
+
+
+def test_notify_on_match_can_be_disabled_but_inapp_still_shows():
+    state = _state()
+    _user(state)
+    state.reminders.set_prefs("u1", sms_enabled=True, phone="+15551230000", quiet_hours_enabled=False, notify_on_match=False)
+    s = state.saved_search.create("u1", role="Data Scientist", interval_minutes=60)
+    state.saved_search.run(s)
+    assert state.reminders.sms.sent == []  # out-of-band opt-out honored
+    # the in-app match card is independent of the out-of-band opt-out
+    assert any(n.type.value == "match_found" for n in state.notifications.find(user_id="u1"))
+
+
 # ---- daily digest ---------------------------------------------------------
 def test_digest_fires_at_hour_once_per_day():
     state = _state()
@@ -234,3 +259,10 @@ def test_api_prefs_expose_quiet_and_digest():
     assert p["digest_enabled"] is True and p["digest_hour"] == 9
     # out-of-range hour rejected
     assert client.put("/api/v1/reminders/prefs", json={"quiet_start": 99}, headers=h).status_code == 422
+
+
+def test_api_prefs_expose_notify_on_match():
+    client, h = _client_and_token()
+    assert client.get("/api/v1/reminders/prefs", headers=h).json()["notify_on_match"] is True  # default on
+    p = client.put("/api/v1/reminders/prefs", json={"notify_on_match": False}, headers=h).json()
+    assert p["notify_on_match"] is False and p["notify_on_apply"] is True  # independent toggles

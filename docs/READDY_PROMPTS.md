@@ -10377,3 +10377,56 @@ only, not iconography (new logos pending).
   mission paragraph, both sourced from `/branding`.
 - Assistant greeting + empty states speak in the mission voice (career agent, works with your
   sites, compete smarter).
+
+---
+
+## P366 — Automation controls: scheduled matches + auto-apply with push/email notices
+
+**Why:** the backend already runs each user's **scheduled searches** and **auto-apply grants** on
+a timer and now sends **push + email** notices when either fires. Surface the controls so users
+get the automated feel while staying in command. Nothing here is new backend work — wire the UI
+to the existing endpoints.
+
+**Where:** an "Automation" panel (its own page `/dashboard/automation`, or a section on the
+dashboard). Two columns: **Scheduled searches** and **Auto-apply**, plus a **Notifications** card.
+
+### A. Scheduled searches (automated match updates)
+Full CRUD already exists:
+- List: `GET /api/v1/job-search/searches` → each has `{id, role, location, remote, sources,
+  interval_minutes, active, last_run_at, last_new_count}`.
+- Create: `POST /api/v1/job-search/searches {role, location?, remote?, sources?, interval_minutes}`
+  (min 5 min; typical options: hourly 60, every 6h 360, daily 1440).
+- Pause/resume: `PUT /api/v1/job-search/searches/{id} {active}`. Delete: `DELETE …/{id}`.
+- Run now: `POST /api/v1/job-search/searches/{id}/run`.
+Show each search's cadence, last run, and "N new last run" (`last_new_count`). A paused search
+stops running and stops notifying.
+
+### B. Auto-apply (pre-established job types, applied when criteria are met)
+Standing grants already exist:
+- List: `GET /api/v1/auto-apply/grants`; create with criteria (title keywords, locations, remote,
+  min fit score) + `interval_minutes` (0 = manual, >0 = auto cadence) + hard limits (max per run /
+  per day). Pause/revoke via the grant status endpoints. Keep the human-in-the-loop default:
+  assisted grants queue for the user's Apply click; only explicit auto grants submit within limits.
+Show each grant's criteria, cadence, limits, and recent run outcomes.
+
+### C. Notifications (the "automated feel", with controls)
+One source: `GET /api/v1/reminders/prefs` / `PUT /api/v1/reminders/prefs`. Toggles:
+- **Notify me about new matches** → `notify_on_match` (push/email when a scheduled search finds
+  new roles; the in-app card always shows).
+- **Notify me about auto-applies** → `notify_on_apply`.
+- Channels: `email_enabled`, `push_enabled` (Web Push — subscribe via
+  `POST /api/v1/reminders/push/subscribe` using `vapid_public_key` from prefs), `sms_enabled`
+  (+ `phone`).
+- **Quiet hours** (`quiet_hours_enabled`, `quiet_start`, `quiet_end`, `timezone`) — suppresses the
+  noisy channels (push/SMS); email + in-app still arrive.
+- **Daily digest** (`digest_enabled`, `digest_hour`) — one summary: auto-applied, awaiting-Apply,
+  **new matches**, review-due.
+- "Send a test" → `POST /api/v1/reminders/test`.
+
+### Acceptance
+- A user can schedule a search ("IT Director, remote, daily"), see it listed with its cadence, and
+  pause/resume/delete it.
+- A user can create an auto-apply grant for a job type with limits, and see its runs.
+- Toggling **new-match** and **auto-apply** notices + channels persists via `/reminders/prefs`;
+  enabling push subscribes with the VAPID key; a test notice arrives on the enabled channels.
+- Quiet hours and the daily digest are editable and reflected back.
