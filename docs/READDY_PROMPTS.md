@@ -10469,3 +10469,59 @@ Surface this anywhere a provider is named: the assistant answer, the Connect hub
   provider's at-a-glance + the Jobully-edge card, sourced from `/provider-positioning`.
 - The Connect hub's site cards can show a one-line "why through Jobully" from the same endpoint.
 - No brand string is hardcoded — it comes from the response `brand`/`pitch`.
+
+---
+
+## P368 — Visible trust signals on every match card (why-this-match + freshness stamp)
+
+**Why:** turn Jobully's scoring into on-card proof — "matched to your evidence, and verified
+still open" — the thing the big boards don't do and their users complain about (noisy recs, dead/
+scam listings). **All data already ships**; this is rendering only.
+
+**Source:** `GET /api/v1/jobs/matches` (`MatchOut[]`) and `GET /api/v1/jobs/{id}/fit-brief` both
+now return, per job:
+```
+score, reasons:[{label, detail, sentiment}],            // why this match
+breakdown:{semantic,skills,location,salary,seniority,recency},
+trust, trust_signals:[], trust_confidence,              // is it real
+authenticity_score,
+readiness, readiness_reasons:[],                         // how prepared you are
+recommendation ∈ apply|prep|verify|skip, recommendation_reason,
+verified_at,                                             // ISO of last authenticity check
+freshness:{ state, label, checked_at }                   // Tier-1 stamp (below)
+```
+
+### Render — four elements on each card
+1. **Match pill** — `Match {score}` colored by the shared fit scale (strong/good/fair). Tap → a
+   **"Why this match"** popover listing `reasons[]` (`label` bold, `detail` muted); render
+   `sentiment:"caution"` reasons as an amber note, the rest as ticks. Optionally show the top two
+   `breakdown` drivers ("Skills 92 · Pay 80").
+2. **Trust badge** — drive color/word off `trust` (and `freshness.state`):
+   - trust ≥ 70 → green **"Verified"**; 40–69 → amber **"Check first"**; < 40 → red **"Flagged"**.
+   - Tooltip lists `trust_signals[]`; always append "based on N checks" from `trust_confidence`
+     (0–1). **Never imply certainty** — low confidence = "little to go on," not "safe."
+3. **Recommendation chip** — `recommendation` (apply/prep/verify/skip) with
+   `recommendation_reason` as the tooltip. This is the single call; the scores support it.
+4. **Freshness stamp** — render `freshness.label` with an icon keyed to `freshness.state`:
+   | state | icon / color | meaning |
+   |---|---|---|
+   | `verified_recent` | green check | checked recently, not stale |
+   | `aging` | amber clock | old — may be filled |
+   | `unconfirmed` | grey dash | couldn't confirm / not checked yet |
+   | `flagged` | red warning | authenticity flagged — review first |
+   Use `freshness.label` verbatim (it's written for display); `checked_at`/`verified_at` can power
+   a relative-time refresh. **Do not invent an "open" state** — Tier-1 never asserts a live re-check.
+
+### Where it appears
+- The **matches list** card (all four), and the **fit-brief / job detail** panel (same fields).
+- The Connect-hub and single-site empty states can reuse the Trust/Freshness treatment.
+- Keep it scannable: Match pill + Trust badge + freshness stamp on the card face; reasons,
+  breakdown, readiness in the expand.
+
+### Acceptance
+- Every match card shows Match pill, Trust badge, Recommendation chip, and the freshness stamp,
+  all sourced from the match payload (nothing hardcoded).
+- The Why-this-match popover lists the real `reasons[]`; caution reasons read as cautions.
+- A low-trust / flagged job shows its `trust_signals[]` and its red stamp, never a plain "safe".
+- `trust_confidence` is always shown with the badge; no certainty language.
+- The fit-brief panel shows the same trust + freshness as the card for that job.
