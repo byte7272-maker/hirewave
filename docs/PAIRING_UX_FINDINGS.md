@@ -62,8 +62,21 @@ and per-user connected state — so none of them drift.
 
 ## Decision (2026-12-08)
 
-**Both.** Desktop-app embedded browser is the **primary** capture path; the Chrome extension
-is the **fallback** for users not on the desktop app. Mobile stays out of scope.
+**Superseded same day.** The desktop-app buildout is **parked**; focus is now **web + mobile
+UX**. Net effect on capture paths:
+
+- **Web = Chrome extension (the critical path, not a fallback).** The live Connect dialog is
+  extension-driven ("…Connect is installed, so there's nothing to copy; make sure you're logged
+  into the site, then connect — cookies only"). Publishing the extension to the store is now the
+  thing that makes web connect work for real users.
+- **Mobile = deferred.** A phone browser can't run a desktop extension and third-party
+  cookie-capture on mobile web is hard. **A future mobile app will act as the desktop capture
+  surface** (same embedded-browser cookie capture). Near-term: connect on desktop-web, use
+  everywhere; mobile is search / read / track only.
+- **CLI** stays a developer-only escape hatch, never surfaced to job seekers.
+
+_(Earlier same-day decision was "Both" — desktop-app primary + extension fallback — retired when
+the desktop app was parked.)_
 
 Implications / follow-ups:
 - **Desktop app:** wire the embedded browser (the `apply.js` surface) to capture `storage_state`
