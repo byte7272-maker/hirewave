@@ -340,6 +340,11 @@ class VerificationResult(DomainModel):
     flags: list[VerificationFlag] = Field(default_factory=list)
     checked_at: datetime = Field(default_factory=utcnow)
     details: dict[str, Any] = Field(default_factory=dict)
+    #: Tier-2 live re-check — is the posting still reachable/open at its source? None = not
+    #: re-checked (or couldn't be confirmed, e.g. a bot-walled board); True = confirmed open;
+    #: False = confirmed closed/gone. ``last_live_check_at`` is when that check last ran.
+    still_open: Optional[bool] = None
+    last_live_check_at: Optional[datetime] = None
 
     @property
     def display_action(self) -> str:

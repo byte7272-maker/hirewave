@@ -12,10 +12,12 @@ per-signal detail, and its ``display_action`` maps to the section 6.4 policy:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Callable, Optional
 
 from jobsearch.engines.verification import signals as sig
 from jobsearch.models import JobPosting, VerificationResult
+from jobsearch.models.common import utcnow
 from jobsearch.models.job import VerificationFlag
 
 
@@ -79,6 +81,32 @@ class VerificationEngine:
         )
         job.is_verified = result.authenticity_score >= 70
         return result
+
+    def recheck_open(
+        self,
+        job: JobPosting,
+        verification: VerificationResult,
+        *,
+        probe: Optional[Callable[[str], "object"]] = None,
+        now: Optional[datetime] = None,
+    ) -> Optional[bool]:
+        """Tier-2 live re-check: confirm the posting is still reachable/open at its source and
+        stamp the outcome onto ``verification`` (``still_open`` + ``last_live_check_at``).
+
+        ``probe`` is an injectable ``callable(url) -> OpenProbe`` (defaults to the real network
+        probe) so tests never hit the wire. This never corrupts the authenticity score — "is it
+        a scam" and "is it still open" are kept separate; downstream trust/freshness/visibility
+        read ``still_open`` on their own. Returns the resolved ``still_open`` (True/False/None)."""
+        from jobsearch.engines.sourcing.jd_enrich import probe_posting_open
+
+        probe = probe or probe_posting_open
+        res = probe(job.url)
+        verification.last_live_check_at = now or utcnow()
+        verification.still_open = getattr(res, "still_open", None)
+        reason = getattr(res, "reason", "")
+        if reason:
+            verification.details = {**(verification.details or {}), "open_check": reason}
+        return verification.still_open
 
     def _context_signals(
         self, job: JobPosting, ctx: VerificationContext

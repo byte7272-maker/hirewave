@@ -135,6 +135,50 @@ def enrich_descriptions(state: AppState, *, limit: int = 12) -> dict:
     return stats
 
 
+def recheck_open(state: AppState, *, limit: int = 12, recheck_hours: int = 24) -> dict:
+    """Tier-2 live still-open re-check: confirm a bounded number of postings are still open at
+    their source each tick, re-checking the ones whose last live check is oldest/missing first.
+
+    Live + best-effort (a bad page never breaks the tick), and gated to LIVE mode exactly like
+    the email reap / JD enrichment, so the offline test fetcher never hits the wire. A posting
+    confirmed CLOSED drops out of matches on the next read (the visibility gate reads
+    ``still_open``); 'unknown' (bot-walled/timeout) never hides a posting."""
+    if not getattr(state.gmail_fetcher, "live", False):
+        return {"checked": 0, "open": 0, "closed": 0, "unknown": 0}
+    from datetime import timedelta
+
+    from jobsearch.models.common import utcnow
+
+    now = utcnow()
+    window = timedelta(hours=recheck_hours)
+    candidates: list[tuple] = []
+    for job in state.jobs.all():
+        if not (getattr(job, "url", "") or "").startswith("http"):
+            continue
+        v = state.verifications.get(job.id)
+        last = getattr(v, "last_live_check_at", None) if v else None
+        if last is not None:
+            la = last if last.tzinfo else last.replace(tzinfo=now.tzinfo)
+            if (now - la) < window:
+                continue  # checked recently enough
+        candidates.append((last, job, v))
+    # Never-checked first (last is None), then oldest-checked.
+    candidates.sort(key=lambda t: (t[0] is not None, t[0] or now))
+
+    stats = {"checked": 0, "open": 0, "closed": 0, "unknown": 0}
+    for _last, job, v in candidates[:limit]:
+        if v is None:
+            v = state.verification.verify(job)
+            state.verifications[job.id] = v
+        try:
+            res = state.verification.recheck_open(job, v)
+        except Exception:  # noqa: BLE001 - a bad page never breaks the tick
+            continue
+        stats["checked"] += 1
+        stats["open" if res is True else "closed" if res is False else "unknown"] += 1
+    return stats
+
+
 def run_once(state: AppState) -> dict:
     # Auto-apply grants across all users (the engine spans users when user_id=None).
     runs = state.auto_apply.run_due(None)
@@ -154,6 +198,9 @@ def run_once(state: AppState) -> dict:
     # benefits, location and workplace fill in from the real posting.
     enrich_stats = enrich_descriptions(state)
 
+    # Tier-2: live-confirm a bounded set of postings are still open (closed ones drop out).
+    open_stats = recheck_open(state)
+
     # Out-of-band review reminders for users past their checkpoint + daily digests.
     reminders_sent = len(state.reminders.run_due_reminders())
     digests_sent = len(state.reminders.run_due_digests())
@@ -166,6 +213,9 @@ def run_once(state: AppState) -> dict:
         "emails_ingested": emails_ingested,
         "jobs_enriched": enrich_stats["enriched"],
         "enrichment": enrich_stats,
+        "open_rechecked": open_stats["checked"],
+        "closed_found": open_stats["closed"],
+        "open_recheck": open_stats,
         "reminders_sent": reminders_sent,
         "digests_sent": digests_sent,
     }

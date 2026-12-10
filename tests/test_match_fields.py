@@ -226,6 +226,43 @@ def test_fit_brief_and_matches_agree_on_the_stamp():
     assert brief["trust"] == m["trust"]
 
 
+def test_scheduler_recheck_open_is_offline_safe_and_demotes_closed(monkeypatch):
+    from jobsearch import scheduler
+    from jobsearch.engines.sourcing import jd_enrich
+
+    state, c = _client()
+    h = _auth(c, email="recheck@x.com")
+    uid = _uid(state, "recheck@x.com")
+    job = JobPosting(owner_id=uid, title="Closed Role", company="Acme",
+                     url="https://boards.greenhouse.io/acme/jobs/9",
+                     description="Own the data platform, build pipelines, and ship at scale. " * 6)
+    state.jobs.add(job)
+    # offline → never touches the wire
+    assert scheduler.recheck_open(state) == {"checked": 0, "open": 0, "closed": 0, "unknown": 0}
+    # go live + stub the network probe to report the role is gone
+    monkeypatch.setattr(state.gmail_fetcher, "live", True, raising=False)
+    monkeypatch.setattr(jd_enrich, "probe_posting_open",
+                        lambda url, **k: jd_enrich.OpenProbe(False, 404, "source returned 404"))
+    stats = scheduler.recheck_open(state)
+    assert stats["closed"] >= 1
+    # the confirmed-closed posting drops out of matches
+    titles = [m["title"] for m in c.get("/api/v1/jobs/matches", headers=h).json()]
+    assert "Closed Role" not in titles
+
+
+def test_recheck_endpoint_offline_is_noop_and_owner_scoped():
+    state, c = _client()
+    h = _auth(c, email="ep@x.com")
+    hb = _auth(c, email="epb@x.com")
+    uid = _uid(state, "ep@x.com")
+    job = JobPosting(owner_id=uid, title="Role", url="https://x.co/j", description="short")
+    state.jobs.add(job)
+    r = c.post(f"/api/v1/jobs/{job.id}/verification?refresh=live", headers=h)
+    assert r.status_code == 200 and r.json()["still_open"] is None  # offline → no probe ran
+    # another user can't re-check someone else's posting
+    assert c.post(f"/api/v1/jobs/{job.id}/verification?refresh=live", headers=hb).status_code == 404
+
+
 def test_matches_api_exposes_pay_workplace_benefits():
     _, c = _client()
     h = _auth(c)

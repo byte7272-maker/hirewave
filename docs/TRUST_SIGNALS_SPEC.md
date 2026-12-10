@@ -150,7 +150,24 @@ Actually confirm the posting is still live.
 - `MatchOut` + `FitBriefOut` now carry `verified_at` + `freshness` (schema `FreshnessOut`).
 Remaining Tier-1: extend `trust_block` to the Recent/Kids/saved shelves (same helper, one call
 each) when those serializers are next touched — the FE (P368) drives the badge rendering.
-**Tier-2 (live re-check) not started** — the net-new backend above.
+
+**Tier-2 live re-check DONE** (commit on `main`):
+- `VerificationResult` gained `still_open: bool|None` + `last_live_check_at` (in-memory cache,
+  no migration). `None` = not confirmed (never a false "closed").
+- `jd_enrich.probe_posting_open(url)` → `OpenProbe{still_open, status, reason}`: 404/410 or a
+  closed-phrase page → closed; 403/429/5xx/timeout/non-HTML → unknown; else open. Conservative.
+- `VerificationEngine.recheck_open(job, verification, *, probe=None)` stamps `still_open` +
+  `last_live_check_at` onto the record and **never touches `authenticity_score`** (scam ≠ filled);
+  `probe` is injectable so tests stay offline.
+- `scoring`: `freshness_signal` adds states `verified_open` (live-confirmed, beats aging) and
+  `closed`; `trust_score` applies a −60 "closed" penalty + flag so a filled role reads red and
+  recommends against applying. `_visible` demotes a confirmed-closed posting from all match
+  surfaces (unknown never hides).
+- Scheduler: `recheck_open(state, *, limit=12, recheck_hours=24)` — bounded, oldest-checked-first,
+  LIVE-gated like the reap/enrich passes; wired into `run_once` (`open_recheck` stats).
+- On-demand: `POST /api/v1/jobs/{id}/verification?refresh=live` re-checks one now (network only in
+  live mode; offline/test returns the record unchanged). Owner-scoped.
+FE for the re-check button + `verified_open`/`closed` stamp states: **P369**.
 
 ## Why this is the moat, visibly
 Both turn invisible scoring into **on-card proof**: "matched to your evidence, and verified still

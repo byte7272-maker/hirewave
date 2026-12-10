@@ -522,6 +522,13 @@ def trust_score(
         flags.append("source_unreachable")
         signals.append("The source page couldn't be reached to confirm it's still live")
 
+    # Tier-2 live re-check found the posting gone — not an actionable opportunity anymore.
+    # A strong penalty (distinct from authenticity: a legit role can still be filled).
+    if getattr(verification, "still_open", None) is False:
+        score -= 60
+        flags.append("closed")
+        signals.append("A live re-check found this posting is no longer open")
+
     score = max(0, min(100, score))
 
     # Confidence: how many independent facts we could actually check. Low confidence means
@@ -580,10 +587,16 @@ def freshness_signal(
     now = now or utcnow()
     checked_at = getattr(verification, "checked_at", None)
     auth = int(verification.authenticity_score) if verification is not None else None
+    still_open = getattr(verification, "still_open", None)
+    live_at = getattr(verification, "last_live_check_at", None)
 
     # Flagged — the authenticity policy hides it, or the score is in the flagged band.
     if verification is not None and (verification.display_action == "hidden" or (auth is not None and auth <= 39)):
         return FreshnessSignal("flagged", "Flagged — review before applying", checked_at)
+
+    # Closed — a Tier-2 live re-check confirmed the posting is gone.
+    if still_open is False:
+        return FreshnessSignal("closed", "Looks closed — no longer accepting", live_at or checked_at)
 
     # Unconfirmed — the source couldn't be reached, or we have no authenticity check yet.
     if getattr(job, "jd_blocked", False):
@@ -591,7 +604,12 @@ def freshness_signal(
     if verification is None or checked_at is None:
         return FreshnessSignal("unconfirmed", "Not verified yet", None)
 
-    # Aging — old enough it may already be filled (heuristic; a real closure check is Tier 2).
+    # Verified-open — a Tier-2 live re-check confirmed it's still reachable/open. Beats aging.
+    if still_open is True:
+        stamp = _ago(live_at, now) if live_at else "recently"
+        return FreshnessSignal("verified_open", f"Verified open · checked {stamp}", live_at or checked_at)
+
+    # Aging — old enough it may already be filled (heuristic; the live closure check is Tier 2).
     age = job.age_days
     if age is not None and age >= stale_days:
         return FreshnessSignal("aging", f"Posted {age} days ago — may be filled", checked_at)

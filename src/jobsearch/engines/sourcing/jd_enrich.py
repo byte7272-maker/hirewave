@@ -17,6 +17,7 @@ from __future__ import annotations
 import html as _html
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlsplit
@@ -615,6 +616,58 @@ def fetch_jd(url: str, *, timeout: float = 12.0) -> dict:  # pragma: no cover - 
         return extract_jd_from_html(r.text)
     except Exception:
         return {}
+
+
+# --- Tier-2: live "is it still open?" probe ----------------------------------
+# Phrases a posting page shows once the role is gone. Conservative on purpose: we only
+# conclude CLOSED on a clear signal, never on a bot-wall/timeout (that stays unknown), so
+# we never falsely tell a user a live role is dead.
+_CLOSED_TEXT = re.compile(
+    r"no longer (?:accept|available|active)|not accepting applications|"
+    r"position (?:has been |is )?(?:filled|closed)|this (?:job|role|posting|position) "
+    r"(?:is |has )?(?:no longer|closed|expired|been filled|ended)|"
+    r"job (?:not found|expired|closed|has expired)|applications (?:are )?closed|"
+    r"posting (?:has )?(?:closed|expired)|this listing (?:is )?(?:closed|expired)",
+    re.I,
+)
+
+
+@dataclass
+class OpenProbe:
+    """Result of a live still-open check. ``still_open`` is True (reachable/open), False
+    (confirmed closed/gone) or None (couldn't tell — bot-walled, timeout, non-HTML)."""
+
+    still_open: Optional[bool]
+    status: Optional[int] = None
+    reason: str = ""
+
+
+def probe_posting_open(url: str, *, timeout: float = 10.0) -> OpenProbe:  # pragma: no cover - network
+    """Fetch the posting URL and decide whether it's still open. Best-effort, never raises.
+    404/410 → closed; a 200 page whose text says the role is gone → closed; anything we
+    can't confirm (403/429/5xx, timeout, non-HTML) → unknown (never a false 'closed')."""
+    if not (url or "").startswith("http"):
+        return OpenProbe(None, None, "no url")
+    import httpx
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml",
+    }
+    try:
+        r = httpx.get(url, headers=headers, timeout=timeout, follow_redirects=True)
+    except Exception:
+        return OpenProbe(None, None, "unreachable")
+    if r.status_code in (404, 410):
+        return OpenProbe(False, r.status_code, f"source returned {r.status_code}")
+    if r.status_code != 200 or "html" not in r.headers.get("content-type", "").lower():
+        return OpenProbe(None, r.status_code, f"couldn't confirm (status {r.status_code})")
+    if _CLOSED_TEXT.search((r.text or "")[:20000]):
+        return OpenProbe(False, 200, "the posting page says the role is closed")
+    return OpenProbe(True, 200, "reachable")
 
 
 def enrich_job(

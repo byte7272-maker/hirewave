@@ -62,7 +62,13 @@ def _visible(state: StateDep, job: JobPosting) -> bool:
     if v is None:
         v = state.verification.verify(job)
         state.verifications[job.id] = v
-    return v.display_action != "hidden"
+    if v.display_action == "hidden":
+        return False
+    # A Tier-2 live re-check that confirmed the posting is gone demotes it from matches
+    # (unknown/None never hides it — we only drop a posting we KNOW is closed).
+    if getattr(v, "still_open", None) is False:
+        return False
+    return True
 
 
 def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float = 0.0,
@@ -973,4 +979,27 @@ def get_verification(job_id: str, state: StateDep, _user: CurrentUser) -> Verifi
     if result is None:
         result = state.verification.verify(job)
         state.verifications[job_id] = result
+    return result
+
+
+@router.post("/{job_id}/verification", response_model=VerificationResult)
+def recheck_verification(
+    job_id: str,
+    state: StateDep,
+    user: CurrentUser,
+    refresh: str = Query("", description="pass 'live' to run a Tier-2 still-open re-check now"),
+) -> VerificationResult:
+    """Re-check a posting on demand (the card's "re-check" button). ``refresh=live`` runs a
+    live still-open probe of the source and stamps ``still_open`` + ``last_live_check_at``.
+    The network probe only runs in live mode (offline/test builds skip it and return the
+    current record unchanged), so this is safe to call anywhere."""
+    job = state.jobs.get(job_id)
+    if job is None or getattr(job, "owner_id", "") != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
+    result = state.verifications.get(job_id)
+    if result is None:
+        result = state.verification.verify(job)
+    if refresh == "live" and getattr(state.gmail_fetcher, "live", False):
+        state.verification.recheck_open(job, result)
+    state.verifications[job_id] = result
     return result

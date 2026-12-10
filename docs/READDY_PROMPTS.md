@@ -10525,3 +10525,42 @@ freshness:{ state, label, checked_at }                   // Tier-1 stamp (below)
 - A low-trust / flagged job shows its `trust_signals[]` and its red stamp, never a plain "safe".
 - `trust_confidence` is always shown with the badge; no certainty language.
 - The fit-brief panel shows the same trust + freshness as the card for that job.
+
+---
+
+## P369 — Tier-2 live freshness: "still open?" states + re-check button
+
+**Why:** completes the freshness stamp from P368 with the two states that need a *live* check —
+`verified_open` (we confirmed the posting is still reachable/open) and `closed` (a re-check found
+it gone) — plus a manual "re-check now" control. This is Jobully's answer to "is this listing even
+real / still live?", the #1 board complaint.
+
+**Source (already live):** `MatchOut` / `FitBriefOut` `freshness.state` now also returns:
+| state | icon / color | label (verbatim from API) |
+|---|---|---|
+| `verified_open` | green check + "live" dot | "Verified open · checked {ago}" |
+| `closed` | grey/strikethrough | "Looks closed — no longer accepting" |
+`verified_at` + the verification record's `last_live_check_at` back the relative time.
+Confirmed-closed jobs are already dropped from `/jobs/matches`, so `closed` mostly shows on
+**saved/bookmarked** cards and the **job detail / fit-brief** (a role you saved that has since
+filled). Render a `closed` card de-emphasized with a "Find similar" action, not an apply CTA.
+
+**Re-check button:** `POST /api/v1/jobs/{id}/verification?refresh=live` → returns the updated
+`VerificationResult` (`still_open`, `last_live_check_at`, `authenticity_score`, `flags`). Wire it to
+a small "Re-check" link on the freshness stamp (job detail + saved cards). On click: show a spinner,
+POST, then re-read the card's trust/freshness from the response. If `still_open` comes back `false`,
+flip the card to the `closed` treatment; if `true`, show the green `verified_open` stamp with a
+fresh "checked just now".
+
+**Honesty rails (do not break):**
+- Never render "open"/"live" from Tier-1 alone — only when `freshness.state === "verified_open"`.
+- `unconfirmed` (couldn't reach the source) is NOT "closed" — keep it neutral grey, never red.
+- The re-check may return `still_open: null` (bot-walled) — keep the prior stamp, show "couldn't
+  confirm" briefly; don't claim closed.
+
+### Acceptance
+- A live-confirmed job shows the green `verified_open` stamp with its checked-time.
+- A saved job that has filled shows the `closed` treatment (de-emphasized, "Find similar", no apply).
+- The Re-check button POSTs and updates the stamp from the response; a `null` result never shows
+  "closed".
+- No "open/live" wording appears for `verified_recent`/`aging`/`unconfirmed`.
