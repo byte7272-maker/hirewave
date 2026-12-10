@@ -166,6 +166,17 @@ class MatchReasonOut(BaseModel):
     sentiment: str = "positive"  # positive | neutral | caution
 
 
+class FreshnessOut(BaseModel):
+    """Tier-1 freshness / legitimacy stamp — derived from the last authenticity check, the
+    posting's age, and trust flags (no live re-check yet). ``state`` ∈ {verified_recent,
+    aging, unconfirmed, flagged}; ``label`` is ready-to-show copy; ``checked_at`` is the ISO
+    time of the last authenticity check (None if never checked)."""
+
+    state: str
+    label: str
+    checked_at: Optional[str] = None
+
+
 class ClientJDRequest(BaseModel):
     """A job posting's page HTML, fetched by the browser extension on the USER's
     connection (the server can't: Indeed/LinkedIn block or rate-limit it), handed back
@@ -203,6 +214,10 @@ class MatchOut(BaseModel):
     #: verify, with a one-line rationale naming the dimension that decided it.
     recommendation: Optional[str] = None
     recommendation_reason: str = ""
+    #: ISO time of the last authenticity check (VerificationResult.checked_at), None if never.
+    verified_at: Optional[str] = None
+    #: Tier-1 freshness/legitimacy stamp ("Checked 2h ago" / "may be filled" / …).
+    freshness: Optional[FreshnessOut] = None
     #: Direct link to the posting (e.g. the LinkedIn URL) so the user can open it.
     url: str = ""
     location: str = ""
@@ -1757,6 +1772,9 @@ class FitBriefOut(BaseModel):
     #: assistant leads with this before reciting the numbers.
     recommendation: Optional[str] = None
     recommendation_reason: str = ""
+    #: ISO time of the last authenticity check, and the Tier-1 freshness/legitimacy stamp.
+    verified_at: Optional[str] = None
+    freshness: Optional[FreshnessOut] = None
     summary: str                     # one friendly line ("A solid 68/100 fit — …")
     narrative: str                   # grounded paragraph (how you qualify for THIS role)
     #: A2.4 — the narrative split into per-sentence AttributedLines, each tagged sourced /

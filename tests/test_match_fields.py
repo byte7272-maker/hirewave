@@ -175,6 +175,57 @@ def _auth(c, email="fields@x.com"):
     return {"Authorization": f"Bearer {tok['access_token']}"}
 
 
+# --- Tier-1 trust signals: why-this-match + freshness stamp -----------------
+def test_freshness_signal_states():
+    from datetime import timedelta
+
+    from jobsearch.engines.matching.scoring import freshness_signal
+    from jobsearch.models import VerificationResult
+    from jobsearch.models.common import utcnow
+
+    now = utcnow()
+    job = JobPosting(title="X", posted_at=now)
+    # no authenticity check yet → unconfirmed (never a false "verified")
+    assert freshness_signal(job, None).state == "unconfirmed"
+    # checked + fresh posting → verified_recent, with an hour-granular "ago"
+    v = VerificationResult(job_posting_id=job.id, authenticity_score=90, checked_at=now - timedelta(hours=2))
+    fr = freshness_signal(job, v, now=now)
+    assert fr.state == "verified_recent" and "2h ago" in fr.label
+    # old posting → aging ("may be filled")
+    old = JobPosting(title="Y", posted_at=now - timedelta(days=60))
+    assert freshness_signal(old, v, now=now).state == "aging"
+    # low authenticity → flagged
+    bad = VerificationResult(job_posting_id=job.id, authenticity_score=20, checked_at=now)
+    assert freshness_signal(job, bad, now=now).state == "flagged"
+    # source couldn't be reached → unconfirmed
+    blocked = JobPosting(title="Z", posted_at=now, jd_blocked=True)
+    assert freshness_signal(blocked, v, now=now).state == "unconfirmed"
+
+
+def test_matches_api_exposes_trust_and_freshness_stamp():
+    _, c = _client()
+    h = _auth(c, email="freshness@x.com")
+    matches = c.get("/api/v1/jobs/matches", headers=h).json()
+    assert matches
+    for m in matches:
+        assert {"trust", "trust_confidence", "recommendation", "verified_at", "freshness"} <= set(m)
+        fr = m["freshness"]
+        assert fr and fr["state"] in {"verified_recent", "aging", "unconfirmed", "flagged"}
+        assert fr["label"]
+        assert m["recommendation"] in {"apply", "prep", "skip", "verify", None}
+
+
+def test_fit_brief_and_matches_agree_on_the_stamp():
+    # The parity helper feeds both surfaces, so the same job reads the same trust/freshness.
+    _, c = _client()
+    h = _auth(c, email="parity@x.com")
+    m = c.get("/api/v1/jobs/matches", headers=h).json()[0]
+    brief = c.get(f"/api/v1/jobs/{m['job_id']}/fit-brief", headers=h).json()
+    assert "freshness" in brief and "verified_at" in brief
+    assert brief["freshness"]["state"] == m["freshness"]["state"]
+    assert brief["trust"] == m["trust"]
+
+
 def test_matches_api_exposes_pay_workplace_benefits():
     _, c = _client()
     h = _auth(c)

@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Optional
 
 from jobsearch.models import JobPosting, UserProfile, VerificationResult
+from jobsearch.models.common import utcnow
 
 _SENIORITY_RANK = {
     "intern": 0,
@@ -531,6 +533,71 @@ def trust_score(
         job.salary_range is not None,
     ))
     return TrustResult(score=score, signals=signals, flags=flags, confidence=round(known / 4.0, 2))
+
+
+# ---------------------------------------------------------------------------
+# Tier-1 freshness / legitimacy stamp — "is this real and still open?", derived from
+# the data we already have (authenticity check time + posting age + trust flags). The
+# live still-open re-check (which can add `verified_open` / `closed`) is Tier 2 (B1.1).
+# ---------------------------------------------------------------------------
+
+def _ago(when: datetime, now: Optional[datetime] = None) -> str:
+    """Compact relative time for a check timestamp — 'just now', '20m ago', '3h ago',
+    'yesterday', '4 days ago'. Hour-granular (unlike the day-granular ``posted_ago``)."""
+    now = now or utcnow()
+    if when.tzinfo is None:
+        now = now.replace(tzinfo=None)
+    secs = max(0, (now - when).total_seconds())
+    if secs < 60:
+        return "just now"
+    if secs < 3600:
+        return f"{int(secs // 60)}m ago"
+    if secs < 86400:
+        return f"{int(secs // 3600)}h ago"
+    days = int(secs // 86400)
+    return "yesterday" if days == 1 else f"{days} days ago"
+
+
+@dataclass
+class FreshnessSignal:
+    """Tier-1 stamp. ``state`` ∈ {verified_recent, aging, unconfirmed, flagged}; ``label``
+    is ready-to-show copy; ``checked_at`` is the last authenticity check (None if never)."""
+
+    state: str
+    label: str
+    checked_at: Optional[datetime] = None
+
+
+def freshness_signal(
+    job: JobPosting,
+    verification: Optional[VerificationResult] = None,
+    *,
+    stale_days: int = _TRUST_STALE_DAYS,
+    now: Optional[datetime] = None,
+) -> FreshnessSignal:
+    """Honest Tier-1 freshness from existing data only — never claims 'open' without a live
+    check (that's Tier 2). Priority: flagged → unconfirmed → aging → verified_recent."""
+    now = now or utcnow()
+    checked_at = getattr(verification, "checked_at", None)
+    auth = int(verification.authenticity_score) if verification is not None else None
+
+    # Flagged — the authenticity policy hides it, or the score is in the flagged band.
+    if verification is not None and (verification.display_action == "hidden" or (auth is not None and auth <= 39)):
+        return FreshnessSignal("flagged", "Flagged — review before applying", checked_at)
+
+    # Unconfirmed — the source couldn't be reached, or we have no authenticity check yet.
+    if getattr(job, "jd_blocked", False):
+        return FreshnessSignal("unconfirmed", "Couldn't confirm it's still live", checked_at)
+    if verification is None or checked_at is None:
+        return FreshnessSignal("unconfirmed", "Not verified yet", None)
+
+    # Aging — old enough it may already be filled (heuristic; a real closure check is Tier 2).
+    age = job.age_days
+    if age is not None and age >= stale_days:
+        return FreshnessSignal("aging", f"Posted {age} days ago — may be filled", checked_at)
+
+    # Verified-recent — authenticity checked and the posting isn't aging/flagged.
+    return FreshnessSignal("verified_recent", f"Checked {_ago(checked_at, now)}", checked_at)
 
 
 # ---------------------------------------------------------------------------

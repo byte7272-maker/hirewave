@@ -139,6 +139,19 @@ Actually confirm the posting is still live.
 2. **Then (backend, = Phase B / B1.1):** Capability 2 **Tier 2** live re-check — model fields,
    `recheck_open`, scheduler budget, on-demand refresh.
 
+### Backend status (2026-12-10)
+**Tier-1 backend DONE** (commit on `main`):
+- `scoring.freshness_signal(job, verification)` → `FreshnessSignal{state, label, checked_at}`
+  (states: verified_recent | aging | unconfirmed | flagged), with an hour-granular `_ago`.
+- `routers/jobs.trust_block(state, job, match=None, *, evidence_strength, ensure_verified)` —
+  the single shared assembly of authenticity/trust/freshness (+ readiness/recommendation when a
+  `match` is given). `/jobs/matches` (cache-only) and `/jobs/{id}/fit-brief` (verify-on-miss)
+  both use it; tests pin that they agree on the stamp.
+- `MatchOut` + `FitBriefOut` now carry `verified_at` + `freshness` (schema `FreshnessOut`).
+Remaining Tier-1: extend `trust_block` to the Recent/Kids/saved shelves (same helper, one call
+each) when those serializers are next touched — the FE (P368) drives the badge rendering.
+**Tier-2 (live re-check) not started** — the net-new backend above.
+
 ## Why this is the moat, visibly
 Both turn invisible scoring into **on-card proof**: "matched to your evidence, and verified still
 open." That's the one thing the big boards structurally don't do — and it's exactly the pain

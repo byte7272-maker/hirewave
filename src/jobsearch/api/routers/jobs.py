@@ -65,6 +65,45 @@ def _visible(state: StateDep, job: JobPosting) -> bool:
     return v.display_action != "hidden"
 
 
+def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float = 0.0,
+                ensure_verified: bool = False) -> dict:
+    """The one assembly of the on-card trust signals, so every surface that renders a job
+    (matches, single-job detail, shelves) shows the SAME numbers. Always returns the
+    authenticity/trust/freshness block; when ``match`` (a MatchResult) is given it also adds
+    readiness + the apply|prep|skip|verify recommendation. ``ensure_verified=True`` runs
+    verification on a cache miss (detail views); the matches list stays cache-only so ranking
+    many jobs never triggers a verify storm."""
+    from jobsearch.engines.matching.scoring import (
+        freshness_signal, readiness_score, recommend, trust_score,
+    )
+
+    v = state.verifications.get(job.id)
+    if v is None and ensure_verified:
+        v = state.verification.verify(job)
+        state.verifications[job.id] = v
+    tr = trust_score(job, v)
+    fr = freshness_signal(job, v)
+    block: dict = {
+        "authenticity_score": v.authenticity_score if v else None,
+        "trust": tr.score,
+        "trust_signals": tr.signals,
+        "trust_confidence": tr.confidence,
+        "verified_at": v.checked_at.isoformat() if v else None,
+        "freshness": {
+            "state": fr.state, "label": fr.label,
+            "checked_at": fr.checked_at.isoformat() if fr.checked_at else None,
+        },
+    }
+    if match is not None:
+        rd = readiness_score(match, job, evidence_strength=evidence_strength)
+        rec = recommend(match.score, rd.score, tr.score, trust_confidence=tr.confidence)
+        block.update({
+            "readiness": rd.score, "readiness_reasons": rd.reasons,
+            "recommendation": rec.action, "recommendation_reason": rec.reason,
+        })
+    return block
+
+
 @router.get("", response_model=list[JobPosting])
 def list_jobs(
     state: StateDep,
@@ -231,17 +270,14 @@ def matches(
     if cap is not None:
         limit = cap if limit is None else min(limit, cap)
     ranked = state.matching.rank(profile, visible, limit=limit, min_score=min_score)
-    from jobsearch.engines.matching.scoring import readiness_score, recommend, trust_score
     # Readiness gets a small evidence bump when ranking against a real résumé (material to
     # tailor from) — a hook the A2 Evidence Vault will later drive with verified-fact strength.
     evidence_strength = 0.5 if resume_id else 0.0
     out = []
     for r in ranked:
-        v = state.verifications.get(r.job.id)
         b = r.breakdown
-        rd = readiness_score(r, r.job, evidence_strength=evidence_strength)
-        tr = trust_score(r.job, v)
-        rec = recommend(r.score, rd.score, tr.score, trust_confidence=tr.confidence)
+        # One shared assembly of trust/readiness/recommendation/freshness (cache-only here).
+        tb = trust_block(state, r.job, r, evidence_strength=evidence_strength)
         out.append(
             MatchOut(
                 job_id=r.job.id,
@@ -257,14 +293,7 @@ def matches(
                 },
                 matching_skills=r.matching_skills,
                 gap_skills=r.gap_skills,
-                authenticity_score=v.authenticity_score if v else None,
-                readiness=rd.score,
-                readiness_reasons=rd.reasons,
-                trust=tr.score,
-                trust_signals=tr.signals,
-                trust_confidence=tr.confidence,
-                recommendation=rec.action,
-                recommendation_reason=rec.reason,
+                **tb,
                 url=r.job.url,
                 location=r.job.location,
                 remote=r.job.remote,
@@ -842,16 +871,11 @@ def fit_brief(job_id: str, state: StateDep, user: CurrentUser) -> FitBriefOut:
                          f"but it came in as just a title, so open it on {src} and I'll read the "
                          f"real description to pin down exactly how you fit and any gaps.")
 
-    # A1 — the two companion scores. Readiness reads requirement coverage/gaps (evidence
-    # bump when the user has a résumé to tailor); Trust reads authenticity + provenance.
-    from jobsearch.engines.matching.scoring import readiness_score, recommend, trust_score
-    v = state.verifications.get(job.id)
-    if v is None:
-        v = state.verification.verify(job)
-        state.verifications[job.id] = v
-    rd = readiness_score(best, job, evidence_strength=0.5 if best_resume is not None else 0.0)
-    tr = trust_score(job, v)
-    rec = recommend(score, rd.score, tr.score, trust_confidence=tr.confidence)
+    # A1 — the two companion scores + the single recommendation and the freshness stamp, via
+    # the one shared assembly (verify on a cache miss, as a detail view should).
+    tb = trust_block(state, job, best,
+                     evidence_strength=0.5 if best_resume is not None else 0.0,
+                     ensure_verified=True)
 
     # A2.4 — attribute each sentence of the narrative against the user's Evidence Vault, so
     # the client can show which claims are backed by verified evidence (sourced), drawn from
@@ -913,9 +937,10 @@ def fit_brief(job_id: str, state: StateDep, user: CurrentUser) -> FitBriefOut:
     return FitBriefOut(
         job_id=job.id, title=job.title, company=job.company,
         score=score, verdict=verdict,
-        readiness=rd.score, readiness_reasons=rd.reasons,
-        trust=tr.score, trust_signals=tr.signals, trust_confidence=tr.confidence,
-        recommendation=rec.action, recommendation_reason=rec.reason,
+        readiness=tb["readiness"], readiness_reasons=tb["readiness_reasons"],
+        trust=tb["trust"], trust_signals=tb["trust_signals"], trust_confidence=tb["trust_confidence"],
+        recommendation=tb["recommendation"], recommendation_reason=tb["recommendation_reason"],
+        verified_at=tb["verified_at"], freshness=tb["freshness"],
         summary=summary, narrative=narrative, attributed_narrative=attributed_narrative,
         why_fits=why_fits, gaps=gaps[:6], what_to_tailor=what_to_tailor,
         recommended_resume=recommended_resume,
