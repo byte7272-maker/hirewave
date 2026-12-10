@@ -10340,3 +10340,40 @@ Render it at the **top of the landing/dashboard**, above the existing tiles, as 
 - Connecting a job site runs the session-pairing flow end to end (intent → sign-in on the site → poll → connected), shows the "never your password" line, and the site then appears in the connected list; Remove disconnects it.
 - Saying **"connect my glassdoor account"** to the assistant opens Connect ▸ Job sites with Glassdoor's connect already starting; "connect my email" opens the email section.
 - Auto-apply's "Connect any site" now links here instead of hosting a separate connect UI. Email cap still shows N/5.
+
+---
+
+## P365 — Brand pass: Jobully name + official mission everywhere
+
+**Why:** the app still reads "Project Harbor" / "Hirewave" in places, and the marketing copy
+predates the current mission. One source of truth now lives on the backend.
+
+**Single source of truth — pull from `GET /api/v1/branding`** (no auth): returns
+`{name, tagline, mission, brand_mode, signup_mode}`. Use these verbatim; do **not** hardcode the
+brand name, tagline, or mission in the FE.
+- `name` — the product name to show in the header/logo wordmark, nav, titles, footer, emails.
+  (It resolves to the public name once the backend flips to public mode; until then it returns
+  the codename, so just render whatever it gives — never a literal string.)
+- `tagline` — **"Where Job Seekers Beat the Odds."** Use as the hero/landing subhead and the
+  auth screens' one-liner.
+- `mission` — the full positioning paragraph ("Bring your entire job search together with one
+  intelligent career agent… compete smarter and get further."). Use on the landing/about/empty
+  states and the signup page. It already contains the correct brand name — render as-is.
+
+**Voice cues (apply to assistant dialog + UI microcopy):** "one intelligent career agent",
+"works with the sites you already use" (meet users where they search), empowerment —
+"compete smarter", "beat the odds", "get further"; trust — "find and verify opportunities".
+The mission enumerates the pillars: find+verify, resume/cover-letter, automate applications,
+interview practice, tracking, insight/learning — lean on these for section headers.
+
+**Do NOT touch:** the browser extension's own name ("Project Harbor Connect") and its store/
+privacy pages — those rebrand later with the new logos. This pass is the app wordmark + copy
+only, not iconography (new logos pending).
+
+### Acceptance
+- No hardcoded "Hirewave" or "Project Harbor" app wordmark in the FE — the name comes from
+  `/branding`.
+- The hero subhead reads "Where Job Seekers Beat the Odds." and the landing/about shows the full
+  mission paragraph, both sourced from `/branding`.
+- Assistant greeting + empty states speak in the mission voice (career agent, works with your
+  sites, compete smarter).

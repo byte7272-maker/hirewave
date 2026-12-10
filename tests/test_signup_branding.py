@@ -29,6 +29,17 @@ def test_branding_reveals_real_name_in_public():
     assert c.get("/api/v1/branding").json()["name"] == "Hirewave"
 
 
+def test_branding_carries_tagline_and_mission_name_templated():
+    # Stealth: mission must render the codename, never the real brand name.
+    b = _client(brand_name="Jobully").get("/api/v1/branding").json()
+    assert b["tagline"] == "Where Job Seekers Beat the Odds."
+    assert "Project Harbor works with the sites you already use" in b["mission"]
+    assert "Jobully" not in b["mission"]
+    # Public: the same mission now names the real brand.
+    pub = _client(brand_mode="public", brand_name="Jobully").get("/api/v1/branding").json()
+    assert "Jobully works with the sites you already use" in pub["mission"]
+
+
 def test_emails_and_reminders_use_codename_in_stealth():
     # Outbound copy (invite emails, reminders/digest) must not leak the real brand.
     from jobsearch.api.state import AppState

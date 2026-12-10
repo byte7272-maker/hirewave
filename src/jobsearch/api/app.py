@@ -294,6 +294,8 @@ def create_app(
         s: AppState = app.state.jobsearch
         return {
             "name": s.settings.public_brand,
+            "tagline": s.settings.brand_tagline,
+            "mission": s.settings.brand_mission,
             "brand_mode": s.settings.brand_mode,
             "signup_mode": s.settings.signup_mode,
         }

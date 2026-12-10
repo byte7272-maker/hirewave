@@ -41,10 +41,27 @@ class Settings(BaseSettings):
     # In stealth mode the app presents a neutral codename everywhere the public
     # brand would show (API title, /branding, docs) so the real name and site
     # aren't revealed pre-launch. Flip JOBSEARCH_BRAND_MODE=public for production.
-    brand_name: str = Field(default="Hirewave", validation_alias="JOBSEARCH_BRAND_NAME")
+    brand_name: str = Field(default="Jobully", validation_alias="JOBSEARCH_BRAND_NAME")
     brand_codename: str = Field(default="Project Harbor", validation_alias="JOBSEARCH_BRAND_CODENAME")
     brand_mode: Literal["stealth", "public"] = Field(
         default="stealth", validation_alias="JOBSEARCH_BRAND_MODE"
+    )
+    #: Official tagline + mission (one source of truth for FE + assistant copy). The mission
+    #: carries a ``{brand}`` placeholder so it renders the codename in stealth and the real
+    #: name in public — see ``brand_mission`` property. Update these to change the voice.
+    brand_tagline: str = Field(
+        default="Where Job Seekers Beat the Odds.",
+        validation_alias="JOBSEARCH_BRAND_TAGLINE",
+    )
+    brand_mission_template: str = Field(
+        default=(
+            "Bring your entire job search together with one intelligent career agent. "
+            "{brand} works with the sites you already use to find and verify opportunities, "
+            "strengthen your resume and cover letters, automate applications, sharpen your "
+            "interview skills, track what's working, and turn your experience and job-search "
+            "activity into insights that help you compete smarter and get further."
+        ),
+        validation_alias="JOBSEARCH_BRAND_MISSION",
     )
 
     # --- Signup gating (who may create an account) -------------------------
@@ -84,6 +101,12 @@ class Settings(BaseSettings):
         """The brand name safe to show publicly: the real name only in production
         (public) mode, otherwise the neutral codename."""
         return self.brand_name if self.brand_mode == "public" else self.brand_codename
+
+    @property
+    def brand_mission(self) -> str:
+        """The official mission, with the brand placeholder resolved to whatever name is
+        safe to show (codename in stealth, real name in public)."""
+        return self.brand_mission_template.format(brand=self.public_brand)
 
     # These read from the bare (un-prefixed) vendor env vars by convention.
     anthropic_api_key: str = Field(default="", validation_alias="ANTHROPIC_API_KEY")
