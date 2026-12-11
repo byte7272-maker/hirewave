@@ -2227,8 +2227,10 @@ def _reply_for(result: "IntentResult", context: dict) -> str:
     if intent == "explain_provider":
         p = str(slots.get("provider", "")).strip()
         label = {"ziprecruiter": "ZipRecruiter", "linkedin": "LinkedIn"}.get(p, p.title() or "that site")
-        return f"Here's how Jobully works with {label} — and what sets us apart." if p \
-            else "Here's how Jobully works alongside the job sites you use."
+        # Brand-free: the reply must not leak the product name while branding is in stealth —
+        # the brand-resolved positioning copy comes from the /provider-positioning payload.
+        return f"Here's how we work with {label} — and what sets us apart." if p \
+            else "Here's how we work alongside the job sites you use."
     if intent == "search_jobs":
         q = str(slots.get("query", "")).strip()
         loc = str(slots.get("location", "")).strip()

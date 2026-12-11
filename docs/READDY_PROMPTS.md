@@ -10564,3 +10564,39 @@ fresh "checked just now".
 - The Re-check button POSTs and updates the stamp from the response; a `null` result never shows
   "closed".
 - No "open/live" wording appears for `verified_recent`/`aging`/`unconfirmed`.
+
+---
+
+## P370 — FIX: Matches page crashes ("Cannot access 'qe' before initialization")
+
+**Symptom (live):** `/dashboard/matches` renders the error boundary ("Something went wrong on this
+page"). Console shows, on every load:
+```
+Route render error: ReferenceError: Cannot access 'qe' before initialization
+    at tSe (…/assets/index-*.js)   // tSe = the Matches route component
+```
+The backend is fine — `GET /api/v1/jobs/matches` returns 14 matches with the full trust block. Every
+OTHER route works (dashboard home, automation, connect, documents). The bug is **only** on the
+Matches page component, and it appeared with the trust-signals build (P368/P369).
+
+**Cause:** a temporal-dead-zone error — a module-scope `const`/`let` on the Matches page is **read
+before it is initialized**. The two usual triggers in this kind of build:
+1. A **`const` used above its declaration** in the Matches file — e.g. a lookup map
+   (`FRESHNESS_STATES`, `TRUST_LEVELS`, `RECOMMENDATION_LABELS`, a colors/icons object) referenced by
+   a component or a default value that evaluates before the `const` line. Hoisting makes it crash
+   only at runtime.
+2. A **circular import** between the Matches page and a new trust-signals helper/component module
+   (e.g. `MatchCard` ↔ `TrustBadge`/`FreshnessStamp`/`trust.ts`), so one side reads an export from
+   the other before it's initialized.
+
+**Fix:**
+- Move every trust-signals lookup map / constant (freshness state→icon/color, trust band→label,
+  recommendation→copy) to the **top** of its module, above any component or value that uses it — or
+  into their own `constants.ts` with no imports back into the components.
+- Break any import cycle: the shared helpers (`trust.ts`/`freshness.ts`/constants) must NOT import
+  the card components; only the cards import the helpers.
+- After the fix, `/dashboard/matches` must render the list with each card's Match pill, Trust badge,
+  freshness stamp and recommendation (the data is already on the payload — see P368/P369).
+
+**Acceptance:** `/dashboard/matches` loads without the error boundary; no `Cannot access … before
+initialization` in the console; the 14 matches render with their trust signals.

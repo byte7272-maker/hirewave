@@ -413,6 +413,9 @@ def test_explain_provider_speaks_to_the_job_sites():
         r = interpret(phrase)
         assert r.intent == "explain_provider", (phrase, r.intent)
         assert r.slots.get("provider") == prov, (phrase, r.slots)
+        # The spoken reply must not hardcode the product name — branding may be in stealth,
+        # and the brand-resolved copy comes from the /provider-positioning payload.
+        assert "jobully" not in (r.reply or "").lower(), (phrase, r.reply)
 
 
 def test_explain_provider_does_not_steal_connect_or_company_research():
