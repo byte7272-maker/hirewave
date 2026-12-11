@@ -167,14 +167,35 @@ class MatchReasonOut(BaseModel):
 
 
 class FreshnessOut(BaseModel):
-    """Tier-1 freshness / legitimacy stamp — derived from the last authenticity check, the
-    posting's age, and trust flags (no live re-check yet). ``state`` ∈ {verified_recent,
-    aging, unconfirmed, flagged}; ``label`` is ready-to-show copy; ``checked_at`` is the ISO
-    time of the last authenticity check (None if never checked)."""
+    """Freshness / legitimacy stamp. ``state`` ∈ {verified_recent, aging, unconfirmed, flagged}
+    from the Tier-1 derivation (last authenticity check, posting age, trust flags), plus the
+    Tier-2 live-recheck states {verified_open, closed} once a still-open probe has run.
+    ``label`` is ready-to-show copy; ``checked_at`` is the ISO time behind the stamp (None if
+    never checked)."""
 
     state: str
     label: str
     checked_at: Optional[str] = None
+
+
+class JobCardOut(JobPosting):
+    """A job rendered as a card OUTSIDE the matches list — saved jobs and the single-job view —
+    carrying the same trust block ``/matches`` does, so trust/freshness never disappears off
+    that one screen. A strict superset of ``JobPosting`` (every existing field is unchanged;
+    only the block below is added), so older clients keep working. ``recommendation``/
+    ``readiness`` are only present when the card was scored against a résumé; saved/detail cards
+    surface trust + freshness (incl. the Tier-2 ``closed`` state) without forcing a score."""
+
+    authenticity_score: Optional[int] = None
+    trust: Optional[int] = None
+    trust_signals: list[str] = Field(default_factory=list)
+    trust_confidence: Optional[float] = None
+    readiness: Optional[int] = None
+    readiness_reasons: list[str] = Field(default_factory=list)
+    recommendation: Optional[str] = None
+    recommendation_reason: str = ""
+    verified_at: Optional[str] = None
+    freshness: Optional[FreshnessOut] = None
 
 
 class ClientJDRequest(BaseModel):

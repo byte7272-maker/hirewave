@@ -226,6 +226,55 @@ def test_fit_brief_and_matches_agree_on_the_stamp():
     assert brief["trust"] == m["trust"]
 
 
+def test_saved_and_detail_cards_carry_the_trust_block():
+    # Parity: the saved shelf and the single-job view show the SAME trust block as /matches.
+    state, c = _client()
+    h = _auth(c, email="shelf@x.com")
+    uid = _uid(state, "shelf@x.com")
+    job = JobPosting(owner_id=uid, title="Data Engineer", company="Acme",
+                     url="https://boards.greenhouse.io/acme/jobs/1",
+                     description="Own the data platform, build pipelines, and ship at scale. " * 6)
+    state.jobs.add(job)
+    c.post("/api/v1/jobs/saved", headers=h, json={"job_posting_id": job.id})
+
+    saved = c.get("/api/v1/jobs/saved", headers=h).json()
+    card = next(s for s in saved if s["id"] == job.id)
+    assert {"trust", "trust_confidence", "verified_at", "freshness"} <= set(card)
+    assert card["freshness"]["state"] in {"verified_recent", "aging", "unconfirmed", "flagged",
+                                          "verified_open", "closed"}
+    # same block on the single-job view
+    detail = c.get(f"/api/v1/jobs/{job.id}", headers=h).json()
+    assert detail["freshness"]["state"] == card["freshness"]["state"]
+    assert detail["trust"] == card["trust"]
+
+
+def test_closed_saved_job_still_shows_on_the_shelf_as_closed(monkeypatch):
+    # A saved role that has since filled is DROPPED from /matches but must stay on the saved
+    # shelf, stamped `closed` — that's the whole point of the Tier-2 stamp on a shelf.
+    from jobsearch.engines.sourcing import jd_enrich
+    state, c = _client()
+    h = _auth(c, email="savedclosed@x.com")
+    uid = _uid(state, "savedclosed@x.com")
+    job = JobPosting(owner_id=uid, title="Filled Role", company="Acme",
+                     url="https://boards.greenhouse.io/acme/jobs/2",
+                     description="Own the data platform, build pipelines, and ship at scale. " * 6)
+    state.jobs.add(job)
+    c.post("/api/v1/jobs/saved", headers=h, json={"job_posting_id": job.id})
+    # mark it closed via the engine (what the live recheck would do)
+    v = state.verification.verify(job)
+    monkeypatch.setattr(jd_enrich, "probe_posting_open",
+                        lambda url, **k: jd_enrich.OpenProbe(False, 404, "source returned 404"))
+    state.verification.recheck_open(job, v)
+    state.verifications[job.id] = v
+
+    assert "Filled Role" not in [m["title"] for m in c.get("/api/v1/jobs/matches", headers=h).json()]
+    saved = c.get("/api/v1/jobs/saved", headers=h).json()
+    card = next(s for s in saved if s["id"] == job.id)  # still on the shelf
+    assert card["freshness"]["state"] == "closed"
+    assert card["trust"] <= 40
+    assert any("no longer open" in s for s in (card["trust_signals"] or []))
+
+
 def test_scheduler_recheck_open_is_offline_safe_and_demotes_closed(monkeypatch):
     from jobsearch import scheduler
     from jobsearch.engines.sourcing import jd_enrich

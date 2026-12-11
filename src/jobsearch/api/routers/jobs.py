@@ -18,6 +18,7 @@ from jobsearch.api.schemas import (
     ExternalIngestRequest,
     FitBriefOut,
     IngestRequest,
+    JobCardOut,
     MatchOut,
     MatchReasonOut,
     ReorderSavedRequest,
@@ -108,6 +109,15 @@ def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float 
             "recommendation": rec.action, "recommendation_reason": rec.reason,
         })
     return block
+
+
+def _job_card(state, job: JobPosting, *, match=None, evidence_strength: float = 0.0) -> JobCardOut:
+    """A JobPosting rendered as a card for the saved shelf / single-job view, carrying the same
+    trust block the matches list does (so the Tier-2 ``closed`` stamp shows on a saved role that
+    has since filled). Detail/shelf views ``ensure_verified`` on a cache miss — these lists are
+    small, so there's no verify-storm risk the matches read guards against."""
+    tb = trust_block(state, job, match, evidence_strength=evidence_strength, ensure_verified=True)
+    return JobCardOut(**job.model_dump(), **tb)
 
 
 @router.get("", response_model=list[JobPosting])
@@ -710,9 +720,10 @@ def save_job(body: SaveJobRequest, user: CurrentUser, state: StateDep) -> SavedJ
     return state.saved_jobs.add(saved)
 
 
-@router.get("/saved", response_model=list[JobPosting])
-def list_saved_jobs(user: CurrentUser, state: StateDep) -> list[JobPosting]:
-    """The user's saved jobs (full postings). Ordered by the user's manual order
+@router.get("/saved", response_model=list[JobCardOut])
+def list_saved_jobs(user: CurrentUser, state: StateDep) -> list[JobCardOut]:
+    """The user's saved jobs as cards carrying the shared trust block (so a saved role that has
+    since filled shows the Tier-2 ``closed`` stamp). Ordered by the user's manual order
     (``display_order``), then most-recently-saved first."""
     saved = sorted(
         state.saved_jobs.find(user_id=user.id),
@@ -722,14 +733,14 @@ def list_saved_jobs(user: CurrentUser, state: StateDep) -> list[JobPosting]:
     for s in saved:
         job = state.jobs.get(s.job_posting_id)
         if job is not None:
-            out.append(job)
+            out.append(_job_card(state, job))
     return out
 
 
-@router.put("/saved/reorder", response_model=list[JobPosting])
+@router.put("/saved/reorder", response_model=list[JobCardOut])
 def reorder_saved_jobs(
     body: ReorderSavedRequest, user: CurrentUser, state: StateDep
-) -> list[JobPosting]:
+) -> list[JobCardOut]:
     """Persist the user's manual ordering of saved jobs (cross-device). ``ids`` is
     the job ids in the desired order; any saved job not listed keeps its place
     after the listed ones. Returns the newly-ordered saved jobs."""
@@ -749,12 +760,12 @@ def unsave_job(job_id: str, user: CurrentUser, state: StateDep) -> None:
     state.saved_jobs.delete(sid)
 
 
-@router.get("/{job_id}", response_model=JobPosting)
-def get_job(job_id: str, state: StateDep, _user: CurrentUser) -> JobPosting:
+@router.get("/{job_id}", response_model=JobCardOut)
+def get_job(job_id: str, state: StateDep, _user: CurrentUser) -> JobCardOut:
     job = state.jobs.get(job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
-    return job
+    return _job_card(state, job)
 
 
 def _verdict(score: int) -> tuple[str, str]:

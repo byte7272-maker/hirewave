@@ -60,9 +60,10 @@ one-word recommendation — so a recommendation never feels like an opaque keywo
 The data is complete on `/matches`. Bring the **same fields to every surface that renders a job
 card** so trust never disappears off the matches list:
 - `GET /api/v1/jobs/{job_id}` and `/{job_id}/fit-brief` — add the trust/recommendation block.
-- Recent shelf, Kids shelf, saved jobs, and any auto-apply/receipt card — include `trust`,
-  `trust_signals`, `recommendation`. Factor the `MatchOut` trust assembly (lines ~240–267 of
-  `routers/jobs.py`) into one helper (`_trust_block(state, job, match_result)`) and reuse it.
+- Saved jobs and the single-job view — include `trust`, `trust_signals`, `freshness`. Factor the
+  `MatchOut` trust assembly into one helper (`trust_block(state, job, match)`) and reuse it. (There
+  is no "Recent/Kids shelf" in this app — that was a stray note; the dashboard briefing is a
+  summary engine, not a card surface.)
 - Add `verified_at` (ISO of `VerificationResult.checked_at`) to `MatchOut` — needed by
   Capability 2 and cheap here.
 
@@ -148,8 +149,11 @@ Actually confirm the posting is still live.
   `match` is given). `/jobs/matches` (cache-only) and `/jobs/{id}/fit-brief` (verify-on-miss)
   both use it; tests pin that they agree on the stamp.
 - `MatchOut` + `FitBriefOut` now carry `verified_at` + `freshness` (schema `FreshnessOut`).
-Remaining Tier-1: extend `trust_block` to the Recent/Kids/saved shelves (same helper, one call
-each) when those serializers are next touched — the FE (P368) drives the badge rendering.
+**Shelf parity DONE** (commit on `main`): `GET /jobs/saved`, `PUT /jobs/saved/reorder` and
+`GET /jobs/{id}` now return `JobCardOut` — a strict superset of `JobPosting` (older clients
+unaffected) carrying the shared `trust_block` via `_job_card(state, job)` (verify-on-miss; lists
+are small). A saved role that later fills is dropped from `/matches` but stays on `/saved` stamped
+`closed`. FE (P368) drives the badge rendering.
 
 **Tier-2 live re-check DONE** (commit on `main`):
 - `VerificationResult` gained `still_open: bool|None` + `last_live_check_at` (in-memory cache,
