@@ -43,6 +43,50 @@ def test_status_report_requires_auth():
     assert c.get("/api/v1/assistant/status").status_code == 401
 
 
+# --- ② status now DIRECTS, not just describes --------------------------------
+def test_status_report_appends_the_next_move():
+    _, c = _app()
+    h = _auth(c, email="statusnext@x.com")
+    body = c.get("/api/v1/assistant/status", headers=h).json()
+    ns = body.get("next_step")
+    assert ns and ns["reply"]
+    # the spoken status ends with the one concrete next move (describe → direct)
+    assert ns["reply"] in body["reply"]
+    assert "kind" in ns  # structured, with the action to run it
+
+
+# --- ① the pipeline-grounded "what should I do next?" answer -----------------
+def test_next_step_endpoint_leads_with_the_blocker_for_a_fresh_account():
+    _, c = _app()
+    h = _auth(c, email="nextstep@x.com")
+    r = c.get("/api/v1/assistant/next-step", headers=h)
+    assert r.status_code == 200
+    b = r.json()
+    assert b["reply"].strip() and b["headline"].strip()
+    # a brand-new account's blocker is "set your preferences" — and it's flagged as a blocker
+    assert b["kind"] == "preferences" and b["is_blocker"] is True
+    assert b["action"] == {"intent": "navigate", "slots": {"section": "onboarding"}}
+
+
+def test_next_step_endpoint_requires_auth():
+    _, c = _app()
+    assert c.get("/api/v1/assistant/next-step").status_code == 401
+
+
+def test_interpret_answers_what_should_i_do_next_with_a_grounded_move():
+    _, c = _app()
+    h = _auth(c, email="interpnext@x.com")
+    r = c.post("/api/v1/assistant/interpret", headers=h,
+               json={"transcript": "what should I do next?"})
+    assert r.status_code == 200
+    b = r.json()
+    assert b["intent"] == "answer_question" and b["slots"].get("topic") == "next_step"
+    # the reply is the real, pipeline-grounded recommendation (not a generic fallback)…
+    assert "preference" in b["reply"].lower()
+    # …and it arms a runnable offer so a following "yes" acts on it
+    assert b.get("offer") and b["offer"].get("on_yes", {}).get("intent")
+
+
 def test_status_report_mentions_preferences_when_unset():
     _, c = _app()
     h = _auth(c)

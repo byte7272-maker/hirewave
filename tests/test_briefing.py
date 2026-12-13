@@ -8,7 +8,55 @@ strong-fit states."""
 
 from __future__ import annotations
 
-from jobsearch.engines.briefing import BriefMatch, build_briefing, recommendation_line
+from jobsearch.engines.briefing import (
+    BriefMatch, build_briefing, next_step, recommendation_line,
+)
+
+
+# --- the structured next move: the line and its runnable action never diverge --------
+def test_next_step_apply_carries_a_runnable_action_and_focus():
+    m = BriefMatch(job_id="j1", title="Data Engineer", company="Acme", score=82,
+                   recommendation="apply")
+    kw = dict(matches=[m], ready_to_apply=[m], needs_verify=0, pending_approval=0,
+              needs_preferences=False, has_resume=True, strong=[m])
+    ns = next_step(**kw)
+    assert ns.kind == "apply" and not ns.is_blocker
+    assert ns.action == {"intent": "start_playbook",
+                         "slots": {"playbook": "apply_job", "job_id": "j1"}}
+    assert ns.focus == "Data Engineer"
+    # the spoken line is byte-identical to recommendation_line (one source of truth)
+    assert ns.recommendation == recommendation_line(**kw)
+
+
+def test_next_step_preferences_and_resume_are_blockers():
+    pref = next_step(matches=[], ready_to_apply=[], needs_verify=0, pending_approval=0,
+                     needs_preferences=True, has_resume=False, strong=[])
+    assert pref.kind == "preferences" and pref.is_blocker
+    assert pref.action == {"intent": "navigate", "slots": {"section": "onboarding"}}
+    res = next_step(matches=[], ready_to_apply=[], needs_verify=0, pending_approval=0,
+                    needs_preferences=False, has_resume=False, strong=[])
+    assert res.kind == "resume" and res.is_blocker
+    assert res.action == {"intent": "navigate", "slots": {"section": "documents"}}
+
+
+def test_next_step_prep_targets_the_lead_with_tailor():
+    m = BriefMatch(job_id="j9", title="IT Director", company="Globex", score=90,
+                   recommendation="prep")
+    ns = next_step(matches=[m], ready_to_apply=[], needs_verify=0, pending_approval=0,
+                   needs_preferences=False, has_resume=True, strong=[m])
+    assert ns.kind == "prep" and ns.focus == "IT Director"
+    assert ns.action["slots"]["playbook"] == "tailor" and ns.action["slots"]["job_id"] == "j9"
+
+
+def test_build_briefing_carries_the_structured_next_step():
+    m = BriefMatch(job_id="j1", title="X", company="Y", score=90, recommendation="prep")
+    out = build_briefing(matches=[m], applications={"total": 0}, needs_preferences=False,
+                         has_resume=True)
+    ns = out["next_step"]
+    assert ns["recommendation"] == out["recommendation"]  # the brief's line IS the next step
+    assert ns["kind"] == "prep" and ns["focus"] == "X"
+    assert ns["action"]["slots"]["playbook"] == "tailor"
+    assert ns["is_blocker"] is False
 
 
 def _m(**kw) -> BriefMatch:

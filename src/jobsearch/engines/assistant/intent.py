@@ -1269,11 +1269,34 @@ _ANSWER_Q_RE = re.compile(
 )
 
 
+#: The "what should I do next / where do I focus / help me get hired" subset of answerable
+#: questions — tagged topic="next_step" so the backend answers with the pipeline-grounded next
+#: move (the Daily Briefing's recommendation) instead of a generic reply.
+_NEXT_STEP_RE = re.compile(
+    r"\bwhat(?:'?s| is| should i do| do i do| should i)\b[^.?!]*"
+    r"\b(next|now|do next|next step|next move|focus|priorit\w+)\b"
+    r"|\bwhat(?:'?s| is) my next (?:step|move|thing|priority)\b"
+    r"|\bwhere (?:should|do|would) i (?:start|focus|begin)\b"
+    r"|\bwhat should i (?:focus on|work on|prioriti\w+|do first)\b"
+    r"|\bwhat(?:'?s| is) (?:the )?(?:best|next|most important) (?:thing|move|step|to do)\b"
+    r"|\bwhat now\b|\bwhere to\b[^.?!]*\bfocus\b"
+    r"|\bwhat do you (?:recommend|suggest)(?:\s+i\s+do)?\b"
+    r"|\bhelp me\b[^.?!]*\b(get (?:a |an |more )?(?:job|hired|interview|offer)|land|faster|"
+    r"quicker|be competitive|stand out|improve my (?:odds|chances))\b"
+    r"|\bhow (?:do|can|should) i\b[^.?!]*\b(get (?:a |an )?(?:job|hired|interview|offer)|"
+    r"land a|find work|move forward|make progress)\b"
+)
+
+
 def _answer_question(t: str) -> Optional[IntentResult]:
-    """A conversational question the assistant should ANSWER from the user's data + context
-    (POST /assistant/answer), not route to an action. Keeps the verbatim question as ``query``."""
+    """A conversational question the assistant should ANSWER from the user's data + context,
+    not route to an action. Keeps the verbatim question as ``query``; tags ``topic="next_step"``
+    for "what should I do next?"-style asks so the backend fills a pipeline-grounded answer."""
     if _ANSWER_Q_RE.search(t):
-        return IntentResult("answer_question", 0.85, {"query": t})
+        slots = {"query": t}
+        if _NEXT_STEP_RE.search(t):
+            slots["topic"] = "next_step"
+        return IntentResult("answer_question", 0.85, slots)
     return None
 
 

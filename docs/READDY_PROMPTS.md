@@ -10600,3 +10600,51 @@ before it is initialized**. The two usual triggers in this kind of build:
 
 **Acceptance:** `/dashboard/matches` loads without the error boundary; no `Cannot access … before
 initialization` in the console; the 14 matches render with their trust signals.
+
+---
+
+## P371 — The assistant tells you the ONE next move (and leads with blockers)
+
+**Why:** the assistant can walk you through any page, but until now it couldn't answer "what
+should I do next?" with a real, pipeline-grounded move — and the status report described the
+pipeline without directing it. The backend now computes a single next move (the Daily Briefing's
+recommendation) and exposes it everywhere, with the action to run it.
+
+**New/changed endpoints (all live):**
+- `GET /api/v1/assistant/next-step` → `{reply, headline, action, focus, kind, is_blocker}`.
+  `reply` is the spoken line; `action` is `{intent, slots}` (map it to the same endpoints you map
+  interpret intents to — e.g. `navigate`, `start_playbook{apply_job|tailor}`, `more_matches`), or
+  `null` for pure advice; `focus` is the one item to spotlight; `kind` ∈ {preferences, resume,
+  approval, apply, verify, prep, explore, empty, learned}; `is_blocker` is true for the kinds that
+  gate progress (preferences, resume, approval, verify).
+- `GET /api/v1/assistant/status` → now also returns `next_step` (same shape minus headline) and the
+  spoken `reply` **ends with that next move**. Keep rendering `items`/`headline` as before.
+- `POST /api/v1/assistant/interpret` → "what should I do next / where should I focus / help me get
+  hired" now returns `intent:"answer_question"`, `slots.topic:"next_step"`, a `reply` that is the
+  real recommendation, and an `offer` with a runnable `on_yes` action.
+- `GET /dashboard/briefing` → now also carries `next_step` (the structured form of its existing
+  `recommendation`), so the dashboard's recommendation and its action reconcile.
+
+**Wire three things:**
+1. **① Conversational "what next?"** — when interpret returns `answer_question` + `topic:"next_step"`,
+   speak `reply` and show the `offer` as a Yes/No chip pair; on Yes, run `offer.on_yes` (same
+   dispatch you use for any intent+slots). No extra call needed — it's already in the response.
+   (You may still call `/next-step` directly for a "What should I do next?" button.)
+2. **② Status report directs** — the status `reply` already ends with the move; render the
+   `next_step.action` as a primary "Do it" button under the status figures.
+3. **③ Guide-on-arrival leads with a blocker** — when the assistant arrives on a page, call
+   `/next-step` first; if `is_blocker` is true, lead with `reply` + its action ("Let's set your
+   preferences first") **before** the page's normal walkthrough chrome. If not a blocker, proceed
+   with the section's usual arrival tour and offer the move as the first next step.
+
+**Honesty/consistency rails:**
+- Always render `action` by mapping intent+slots to your existing guarded endpoints — never invent
+  a flow. A `null` action is advice only (no button).
+- The spoken line is identical across the dashboard brief, `/status`, `/next-step`, and the
+  interpret answer — don't paraphrase it per surface.
+
+### Acceptance
+- Asking "what should I do next?" speaks the real recommendation and offers a one-tap action.
+- The status report ends with the next move and shows a "Do it" button.
+- Arriving on a page with an unmet blocker (no preferences / no résumé / approvals waiting) leads
+  with that fix instead of the generic page tour.

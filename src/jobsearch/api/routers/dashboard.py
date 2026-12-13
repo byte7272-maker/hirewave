@@ -151,6 +151,13 @@ def briefing(user: CurrentUser, state: StateDep) -> dict:
     needs you, and ONE concrete recommendation. Built on the SAME dedup/relevance basis as the
     Matches and Applications pages, so the numbers reconcile; a fresh account gets a guiding
     empty-state brief, not a wall of zeros."""
+    return assemble_briefing(state, user.id)
+
+
+def assemble_briefing(state, user_id: str) -> dict:
+    """Build the Daily Briefing for a user (the body of ``GET /briefing``), factored out so the
+    assistant can reuse the SAME pipeline-grounded recommendation for its spoken "what should I
+    do next?" answer and status report — one source of truth for the next move."""
     from jobsearch.api.routers.jobs import _dedup_jobs
     from jobsearch.engines.briefing import BriefMatch, build_briefing
     from jobsearch.engines.matching.scoring import (
@@ -158,7 +165,7 @@ def briefing(user: CurrentUser, state: StateDep) -> dict:
     )
     from jobsearch.engines.sourcing.relevance import filter_relevant, preference_terms
 
-    uid = user.id
+    uid = user_id
     profile = state.profiles.get(uid) or UserProfile(user_id=uid)
     rid = None
     try:

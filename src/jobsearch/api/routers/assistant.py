@@ -107,6 +107,21 @@ def interpret(body: InterpretRequest, user: CurrentUser, state: StateDep) -> Int
             intent="ask", confidence=0.0, slots={}, utterance=body.transcript or "",
             reply="Sorry — I didn't catch that. Could you say it again?",
         )
+    # ① "What should I do next?" must be a real, pipeline-grounded answer — not a generic
+    # reply. Fill the spoken line from the SAME brief the dashboard uses, and arm the concrete
+    # action as a yes/no offer (so a following "yes" runs it). Done before `record` so the
+    # offer is remembered. Best-effort: never breaks interpretation.
+    if res.intent == "answer_question" and res.slots.get("topic") == "next_step":
+        try:
+            nxt = _next_step_block(state, user.id)
+            if nxt.get("reply"):
+                res.reply = nxt["reply"]
+                if nxt.get("action") and not res.offer:
+                    res.offer = {"prompt": nxt["reply"], "yes": "Let's do it",
+                                 "no": "Not now", "on_yes": nxt["action"]}
+        except Exception:  # noqa: BLE001 — enrichment must never break interpretation
+            pass
+
     # Remember a new offer for next turn; consume it once answered, keep it as a reminder if
     # the user did something else. Uses the EFFECTIVE pending (client-sent or recalled).
     eff_pending = ctx.get("pending") if isinstance(ctx.get("pending"), dict) else recalled
@@ -277,6 +292,12 @@ def status_report(user: CurrentUser, state: StateDep) -> dict:
     if s["interviews"]:
         parts.append(f"You've practiced {_plural(s['interviews'], 'interview', 'interviews')}.")
 
+    # Direct, don't just describe: append the ONE next move from the same pipeline-grounded
+    # brief, so a status read ends with what to DO — and carries the action to run it.
+    nxt = _next_step_block(state, user.id)
+    if nxt.get("reply"):
+        parts.append(nxt["reply"])
+
     reply = " ".join(parts)
     items = [
         {"label": "Matches", "value": total, "highlight": "Matches"},
@@ -291,6 +312,47 @@ def status_report(user: CurrentUser, state: StateDep) -> dict:
         "headline": "Here's where things stand.",
         "items": items,
         "needs_preferences": s.get("needs_preferences", False),
+        "next_step": nxt or None,
+    }
+
+
+def _next_step_block(state, user_id: str) -> dict:
+    """The user's single most important next move, grounded in the live pipeline — reused by the
+    status report, the /next-step answer, and the next-step enrichment of an interpreted
+    question. Best-effort: a hiccup never breaks the caller (returns an empty block)."""
+    try:
+        from jobsearch.api.routers.dashboard import assemble_briefing
+
+        ns = (assemble_briefing(state, user_id).get("next_step") or {})
+        if not ns.get("recommendation"):
+            return {}
+        return {
+            "reply": ns.get("recommendation", ""),
+            "action": ns.get("action"),
+            "focus": ns.get("focus", ""),
+            "kind": ns.get("kind", ""),
+            "is_blocker": bool(ns.get("is_blocker", False)),
+        }
+    except Exception:  # noqa: BLE001 — guidance must never break the caller
+        return {}
+
+
+@router.get("/next-step")
+def next_step(user: CurrentUser, state: StateDep) -> dict:
+    """The single most important thing to do next, grounded in the user's live pipeline — the
+    assistant's answer to "what should I do next?" / "where should I focus?". Reuses the Daily
+    Briefing's recommendation, so the spoken answer, the dashboard brief and the status report
+    all point at the SAME move. Returns the spoken ``reply``, the concrete ``action`` ({intent,
+    slots} the client maps to an existing endpoint, or null for pure advice), the one thing to
+    ``focus``, and a ``kind`` (+``is_blocker``) so guide-on-arrival can lead with a blocker."""
+    nxt = _next_step_block(state, user.id)
+    return {
+        "reply": nxt.get("reply", "") or "You're all set for now — nothing needs you right this moment.",
+        "headline": "Here's your next move.",
+        "action": nxt.get("action"),
+        "focus": nxt.get("focus", ""),
+        "kind": nxt.get("kind", ""),
+        "is_blocker": bool(nxt.get("is_blocker", False)),
     }
 
 
