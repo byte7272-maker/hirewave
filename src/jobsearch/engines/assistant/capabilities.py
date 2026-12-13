@@ -777,6 +777,10 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "purpose": "Jobs ranked best-first for you — open one to see why it fits and the gaps.",
         "current": "the focused match, or the top-ranked match if none is focused",
         "walkthrough": "walk_matches",
+        # When walk_matches runs, fetch the LIVE per-match narration from this endpoint and
+        # speak those steps (the user's actual top matches with their fit/reasons/gaps/next
+        # move) instead of the static ``steps`` below — which stay as the offline fallback.
+        "dynamic_walkthrough": "/api/v1/assistant/walk/matches",
         "actions": [
             _action("Review my matches", "walk", ["matches"], "start_playbook", {"playbook": "walk_matches"}),
             _action("Tailor my résumé to this job", "tailor", ["resume", "job"], "start_playbook", {"playbook": "tailor"}),

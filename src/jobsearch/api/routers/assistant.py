@@ -337,6 +337,41 @@ def _next_step_block(state, user_id: str) -> dict:
         return {}
 
 
+@router.get("/walk/matches")
+def walk_matches_tour(
+    user: CurrentUser, state: StateDep,
+    limit: int = Query(3, ge=1, le=5, description="how many top matches to walk"),
+) -> dict:
+    """④ — a dynamic walk of the user's ACTUAL top matches (not static page chrome). For each
+    of the top ``limit``, it speaks the role, the fit, the one thing it lines up on, the main
+    gap/caution, any freshness caveat, and the natural next move with a runnable offer. Ranked
+    on the SAME basis as the Matches page, so the walk and the list agree. With no matches yet
+    it returns the next-step guidance as ``fallback`` (there's nothing to walk)."""
+    from jobsearch.api.routers.jobs import ranked_matches, trust_block
+    from jobsearch.engines.assistant.walk import WalkMatch, walk_matches
+    from jobsearch.engines.matching.scoring import fit_verdict
+
+    ranked, resume_id = ranked_matches(state, user.id, limit=limit)
+    evidence_strength = 0.5 if resume_id else 0.0
+    items: list[WalkMatch] = []
+    for r in ranked[:limit]:
+        tb = trust_block(state, r.job, r, evidence_strength=evidence_strength)
+        verdict, _ = fit_verdict(round(r.score))
+        positives = [x.label for x in r.reasons if getattr(x, "sentiment", "") != "caution"]
+        caution = next((x.label for x in r.reasons if getattr(x, "sentiment", "") == "caution"), "")
+        items.append(WalkMatch(
+            job_id=r.job.id, title=r.job.title, company=r.job.company, score=round(r.score),
+            verdict=verdict, top_reason=positives[0] if positives else "",
+            caution=caution, gaps=list(r.gap_skills or [])[:3],
+            recommendation=tb.get("recommendation", "") or "",
+            freshness_state=(tb.get("freshness") or {}).get("state", ""),
+        ))
+    out = walk_matches(items, limit=limit)
+    if not out["count"]:
+        out["fallback"] = _next_step_block(state, user.id)
+    return out
+
+
 @router.get("/next-step")
 def next_step(user: CurrentUser, state: StateDep) -> dict:
     """The single most important thing to do next, grounded in the user's live pipeline — the

@@ -10648,3 +10648,42 @@ recommendation) and exposes it everywhere, with the action to run it.
 - The status report ends with the next move and shows a "Do it" button.
 - Arriving on a page with an unmet blocker (no preferences / no résumé / approvals waiting) leads
   with that fix instead of the generic page tour.
+
+---
+
+## P372 — "Walk me through my matches" narrates the REAL top matches
+
+**Why:** the walk-me-through tour used to describe the Matches *page* ("here are your matches,
+ranked best-first…") — generic chrome that said nothing about the user's actual jobs. It now walks
+their real top matches, one at a time.
+
+**Endpoint (live):** `GET /api/v1/assistant/walk/matches?limit=3` →
+```
+{ intro, count, steps: [ { job_id, title, company, score, rank, say, focus,
+                           recommendation, offer } ], outro, outro_offer, fallback? }
+```
+- `say` is the spoken line for that match: role + company, the fit ("a strong fit at 82%"), the one
+  thing it lines up on, the main gap or caution, any freshness caveat, and the next move.
+- `focus` is the card title to spotlight while that step is spoken.
+- `offer` (may be null) is the runnable move for THIS match: `{prompt, yes, no, on_yes}` where
+  `on_yes` is an `{intent, slots}` action (apply→`start_playbook/apply_job`, prep→`tailor`,
+  verify→`get_job_details`, skip→no offer). Dispatch `on_yes` exactly as you dispatch interpret
+  intents.
+- `outro_offer` closes the walk on the strongest actionable move.
+- `fallback` is only present when `count == 0` (no matches yet) — it's the `/next-step` block;
+  speak its `reply` and offer its action instead of an empty walk.
+
+**Wire it:** when the assistant starts the `walk_matches` walkthrough (the Matches capability now
+carries `dynamic_walkthrough: "/api/v1/assistant/walk/matches"`), call that endpoint and drive the
+tour from `steps` — spotlight each `focus`, speak each `say`, and show each `offer` as Yes/No chips
+— instead of the static `steps` in the capabilities manifest (keep those only as the offline
+fallback). End with `outro` + `outro_offer`.
+
+**Rails:** render only the `on_yes` action by mapping intent+slots to your existing guarded
+endpoints — never invent a flow. The scores/verdicts here are the SAME ones the Matches list shows
+(same ranking), so they must never disagree on screen.
+
+### Acceptance
+- Asking "walk me through my matches" speaks your actual top 3 by name, each with its fit, a real
+  reason, the gap, and a one-tap next move — not the old page description.
+- A brand-new account with no matches hears the next-step guidance instead of an empty walk.

@@ -111,6 +111,21 @@ def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float 
     return block
 
 
+def ranked_matches(state, user_id: str, *, resume_id: Optional[str] = None,
+                   limit: Optional[int] = None):
+    """The user's matches ranked exactly as ``GET /matches`` does by default — latest résumé,
+    visible + deduped pool — returned as the raw ranked results (with the résumé id used) so the
+    assistant's match walk reuses the SAME ranking the Matches page shows. No category focus:
+    this is the overall top, which is what "walk my top matches" means."""
+    if not resume_id:
+        resume_id = _default_resume_id(state, user_id)
+    profile = _matching_profile(state, user_id, resume_id)
+    visible = [j for j in _match_pool(state, user_id) if _visible(state, j)]
+    visible = _dedup_jobs(visible)
+    ranked = state.matching.rank(profile, visible, limit=limit)
+    return ranked, resume_id
+
+
 def _job_card(state, job: JobPosting, *, match=None, evidence_strength: float = 0.0) -> JobCardOut:
     """A JobPosting rendered as a card for the saved shelf / single-job view, carrying the same
     trust block the matches list does (so the Tier-2 ``closed`` stamp shows on a saved role that
