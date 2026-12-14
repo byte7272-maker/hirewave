@@ -67,6 +67,10 @@ _SECTIONS = {
     "applications": ("applications", "my applications", "application tracker",
                      "applied jobs", "jobs i applied to", "submissions", "application status"),
     "auto_apply": ("auto apply", "auto-apply", "autoapply", "apply bot", "automation"),
+    # Campaigns = the curated, goal-oriented push. Listed before design/interview so
+    # "my campaign" / "the campaign" resolves here.
+    "campaigns": ("campaigns", "campaign", "my campaign", "the campaign", "my campaigns",
+                  "job campaign", "application campaign", "search campaign"),
     "design": ("design", "styles", "style", "templates", "template", "look"),
     "interview": ("interview", "interviews", "practice interview", "practice", "mock interview"),
     # connect is matched BEFORE inbox so "the email connect section" / "email sources"
@@ -91,6 +95,9 @@ _PLAYBOOKS = {
                        "connect my job sites", "connect job sites", "link a job site"),
     "auto_apply": ("set up auto apply", "auto apply", "apply for me", "automate applications",
                    "automate applying"),
+    "campaign": ("start a campaign", "create a campaign", "new campaign", "run a campaign",
+                 "set up a campaign", "launch a campaign", "begin a campaign",
+                 "start a job campaign", "start an application campaign"),
     "walk_matches": ("walk through my matches", "walk my matches", "go through my matches",
                      "review my matches", "which jobs fit", "rate my matches", "score my matches",
                      "rank my matches", "grade my matches", "rate my jobs", "score my jobs",

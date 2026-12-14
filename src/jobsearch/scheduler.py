@@ -201,6 +201,11 @@ def run_once(state: AppState) -> dict:
     # Tier-2: live-confirm a bounded set of postings are still open (closed ones drop out).
     open_stats = recheck_open(state)
 
+    # Campaigns: announce freshly-reaped in-scope matches and ask to add them (offline-safe —
+    # pure pool read + scoring; it only SUGGESTS, never adds to a worklist or submits).
+    campaign_found = state.campaigns.sweep(None)
+    campaign_new = sum(campaign_found.values())
+
     # Out-of-band review reminders for users past their checkpoint + daily digests.
     reminders_sent = len(state.reminders.run_due_reminders())
     digests_sent = len(state.reminders.run_due_digests())
@@ -216,6 +221,7 @@ def run_once(state: AppState) -> dict:
         "open_rechecked": open_stats["checked"],
         "closed_found": open_stats["closed"],
         "open_recheck": open_stats,
+        "campaign_new": campaign_new,
         "reminders_sent": reminders_sent,
         "digests_sent": digests_sent,
     }

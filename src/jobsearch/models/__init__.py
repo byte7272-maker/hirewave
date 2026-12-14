@@ -75,6 +75,13 @@ from jobsearch.models.auto_apply import (
     ConnectIntent,
     WorkerHeartbeat,
 )
+from jobsearch.models.campaign import (
+    CAMPAIGN_ACTIVE,
+    CAMPAIGN_ARCHIVED,
+    CAMPAIGN_PAUSED,
+    Campaign,
+    CampaignScope,
+)
 from jobsearch.models.integration import OAuthToken, Provider
 from jobsearch.models.interview import (
     AnswerFeedback,
@@ -154,6 +161,11 @@ __all__ = [
     "AnswerFeedback",
     "AutoApplyCriteria",
     "AutoApplyGrant",
+    "Campaign",
+    "CampaignScope",
+    "CAMPAIGN_ACTIVE",
+    "CAMPAIGN_PAUSED",
+    "CAMPAIGN_ARCHIVED",
     "WorkerHeartbeat",
     "AutomationAction",
     "AutomationConsent",

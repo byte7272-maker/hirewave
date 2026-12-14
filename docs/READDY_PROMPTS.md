@@ -10687,3 +10687,54 @@ endpoints — never invent a flow. The scores/verdicts here are the SAME ones th
 - Asking "walk me through my matches" speaks your actual top 3 by name, each with its fit, a real
   reason, the gap, and a one-tap next move — not the old page description.
 - A brand-new account with no matches hears the next-step guidance instead of an empty walk.
+
+---
+
+## P373 — Campaigns: a curated, goal-oriented application push
+
+**Why:** job seekers want momentum, not a never-ending list to triage. A *campaign* is a focused
+push: the assistant suggests in-scope jobs, announces fresh matches as they're reaped and asks to
+add them, and — with the user's standing permission — auto-applies the accepted worklist, flagging
+where tailoring helps. It's a curation + narrative layer over the existing auto-apply machinery; it
+never introduces a new way to submit.
+
+**The safety model (surface this, don't hide it):** a campaign NEVER submits on its own. Scope
+*finds* candidates → the user *curates* the worklist → automation acts only on that list, and even
+then every real send goes through the existing per-application approval (or an assisted Apply
+click). "Auto-apply on" means "queue my worklist for me," not "send without me."
+
+**Endpoints (all live, owner-scoped, `/api/v1/campaigns`):**
+- `GET /` → list; `POST /` → create `{name, goal, scope:{min_fit,title_keywords,locations,remote,categories}, auto_apply, mode, max_submits, daily_cap, require_verified}`.
+- `GET /{id}` → the campaign + live counts `{worklist, suggested, applied, pending_approval, tailor_recommended}`.
+- `POST /{id}/status` `{status: active|paused|archived}` — pausing also pauses automation.
+- `DELETE /{id}` — also tears down the backing grant.
+- `GET /{id}/suggestions?limit=5` → in-scope jobs to add: `[{job_id, title, company, score, verdict, reason, tailor, tailor_reason, announced}]`. `announced:true` = surfaced by the reaping sweep (in the "new matches" queue).
+- `POST /{id}/accept` `{job_ids}` → add to the worklist; `POST /{id}/decline` `{job_ids}` → never suggest again; `POST /{id}/remove` `{job_ids}`.
+- `GET /{id}/tailoring` → worklist jobs where a tailored résumé is advantageous (a real gap on a solid+ fit): `[{job_id, title, company, score, reason, gaps}]`.
+- `POST /{id}/auto-apply` `{on, mode, max_submits, daily_cap, require_verified, interval_minutes}` → turn automation on/off (on creates/binds the backing grant to the worklist; off pauses it).
+- `POST /{id}/run?dry_run=true` → preview which worklist jobs would be queued; `dry_run=false` queues them for per-application approval (nothing sends until each is approved). 409 when the campaign has no active automation.
+
+**Announcements (the "reaped matches" loop):** the scheduler sweep adds fresh in-scope matches to
+the campaign's suggestion queue and raises a `match_found` notification: *"3 new matches in scope
+for your campaign 'X' — add them?"* Render these as an **add / skip** card per job (→ `accept` /
+`decline`). The assistant can also open this via the `campaigns` section / the `campaign` playbook
+(both now understood by the NLU — "start a campaign", "my campaign").
+
+**Build:**
+1. A **Campaigns** section: campaign cards with the live counts; a create flow that sets name/goal
+   and the scope (a fit slider + optional role/location/category filters).
+2. A **Suggestions** panel driven by `/suggestions` — each row shows the fit pill, the one-line
+   reason, and a **Tailor first** chip when `tailor` is true (link to the tailor playbook for that
+   `job_id`). Accept/skip per row.
+3. A **Worklist** with a **Tailoring** callout from `/tailoring`, and an **Auto-apply** toggle →
+   `POST /auto-apply`. When on, show the caps and a **Preview run** (`/run?dry_run=true`) and a
+   **Queue for approval** (`/run?dry_run=false`) that lands jobs in the existing approvals queue.
+4. Wire the capabilities walkthrough: the `campaigns` capability has a tour (Scope → Suggestions →
+   announce → Auto-apply); offer it on arrival.
+
+### Acceptance
+- Creating a campaign with a scope immediately yields suggestions (in-scope, ranked, with tailor flags).
+- A reaped in-scope match raises a notification and appears as an add/skip suggestion.
+- Turning on auto-apply binds the worklist; a dry run previews and submits nothing; a real run only
+  queues for per-application approval.
+- Tailoring is recommended only where there's a real gap on an otherwise solid fit.

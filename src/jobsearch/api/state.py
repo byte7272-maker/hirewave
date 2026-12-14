@@ -36,7 +36,12 @@ from jobsearch.engines.integration import (
     build_linkedin_provider,
 )
 from jobsearch.engines.application_router import ApplicationRouter
-from jobsearch.engines.assistant import AssistantEngine, AutoApplyEngine, DraftPrepEngine
+from jobsearch.engines.assistant import (
+    AssistantEngine,
+    AutoApplyEngine,
+    CampaignEngine,
+    DraftPrepEngine,
+)
 from jobsearch.engines.authenticity import JobAuthenticityEngine, build_employer_verifier
 from jobsearch.engines.boards import BoardsEngine
 from jobsearch.engines.email_sender import build_email_sender
@@ -332,6 +337,19 @@ class AppState:
             # shared per-user job.match_score) for the min_fit_score gate.
             matching=self.matching,
         )
+        # Campaigns — a curated, goal-oriented application push layered over auto-apply. It
+        # suggests in-scope jobs, announces freshly-reaped matches (the scheduler sweep), and
+        # auto-applies the accepted worklist ONLY through the auto-apply engine's grant path
+        # (which never submits autonomously — it queues each job for per-application approval).
+        self.campaigns = CampaignEngine(
+            campaigns=repos.campaigns,
+            jobs=repos.jobs,
+            applications=repos.applications,
+            profiles=repos.profiles,
+            matching=self.matching,
+            auto_apply=self.auto_apply,
+            notifier=self.notifications.add,
+        )
         self.draft_prep = DraftPrepEngine(
             generation=self.generation,
             matching=self.matching,
@@ -363,6 +381,8 @@ class AppState:
         # reminder channels (push / email / SMS) too — the "automated feel".
         self.auto_apply.event_notifier = self.reminders.notify_applied
         self.saved_search.event_notifier = self.reminders.notify_matches
+        # Announced campaign matches ride the same multi-channel reminders (push / email / SMS).
+        self.campaigns.event_notifier = self.reminders.notify_matches
         self.monitoring = MonitoringEngine(
             identifiers=repos.monitored_identifiers,
             findings=repos.exposure_findings,

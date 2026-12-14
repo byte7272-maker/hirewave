@@ -1,0 +1,276 @@
+"""Campaigns — a curated, goal-oriented application push over the auto-apply machinery.
+
+Covers the engine (scope/suggest/accept/decline/sweep/tailoring/automation) and the API, and
+the invariant that matters most: a campaign is a curation + narrative layer — it NEVER submits
+on its own. Automation only ever runs through the auto-apply grant, which queues for the user's
+per-application approval.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+from jobsearch.api.app import create_app
+from jobsearch.api.state import AppState
+from jobsearch.config import Settings
+from jobsearch.engines.integration import MockTokenExchanger
+from jobsearch.models import Campaign, CampaignScope, JobPosting, User, UserProfile
+from jobsearch.models.campaign import CAMPAIGN_PAUSED
+
+
+# ---- deterministic matching stub -----------------------------------------
+class _Res:
+    def __init__(self, job, score, gaps=(), reason="skills overlap"):
+        self.job = job
+        self.score = score
+        self.gap_skills = list(gaps)
+        self.matching_skills = []
+        self.reasons = [SimpleNamespace(label=reason, detail="", sentiment="positive")] if reason else []
+
+
+class _Match:
+    """Returns a fixed (score, gaps) per job id, so scope/fit is deterministic offline."""
+    def __init__(self, scores):
+        self.scores = scores  # job_id -> (score, gaps)
+
+    def score(self, profile, job):
+        sc, gaps = self.scores.get(job.id, (0.0, ()))
+        return _Res(job, sc, gaps)
+
+
+def _state(**settings) -> AppState:
+    return AppState(settings=Settings(**settings), exchanger=MockTokenExchanger())
+
+
+def _seed(state, uid="u1"):
+    state.users.add(User(id=uid, email=f"{uid}@x.com", full_name="Ada"))
+    p = UserProfile(user_id=uid)
+    p.preferences.target_roles = ["Backend Engineer"]
+    p.skills = ["python"]
+    state.profiles.add(p)
+
+
+def _job(state, jid, title, company="Acme", *, verified=True, remote=True, location="Remote",
+         category="Engineering"):
+    return state.jobs.add(JobPosting(
+        id=jid, title=title, company=company, location=location, remote=remote,
+        source_platform="indeed", url=f"https://jobs/{jid}", is_verified=verified,
+        category=category,
+    ))
+
+
+def _camp(state, uid="u1", **scope):
+    return state.campaigns.create(uid, name="SWE push", goal="remote senior",
+                                  scope=CampaignScope(**scope))
+
+
+# ---- scope + suggestions --------------------------------------------------
+def test_suggest_returns_in_scope_jobs_ranked_with_tailor_flag():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Senior Python Engineer")
+    _job(state, "j2", "Python Developer")
+    _job(state, "j3", "Junior Python")        # below min_fit → excluded
+    state.campaigns.matching = _Match({
+        "j1": (92.0, ["kubernetes"]),  # strong + gap → tailor advantageous
+        "j2": (74.0, []),              # good, no gap → no tailor
+        "j3": (40.0, []),
+    })
+    camp = _camp(state, min_fit=60, title_keywords=["python"])
+    sugg = state.campaigns.suggest(camp, limit=10)
+    assert [s.job_id for s in sugg] == ["j1", "j2"]          # ranked desc, below-min dropped
+    assert sugg[0].verdict == "strong" and sugg[0].tailor is True
+    assert "kubernetes" in sugg[0].tailor_reason
+    assert sugg[1].tailor is False
+
+
+def test_suggest_excludes_worklist_declined_and_applied():
+    state = _state()
+    _seed(state)
+    for j in ("j1", "j2", "j3"):
+        _job(state, j, f"Python {j}")
+    state.campaigns.matching = _Match({"j1": (90.0, ()), "j2": (85.0, ()), "j3": (80.0, ())})
+    camp = _camp(state, min_fit=50)
+    camp = state.campaigns.accept(camp, ["j1"])       # on the worklist
+    camp = state.campaigns.decline(camp, ["j2"])      # declined
+    sugg = state.campaigns.suggest(camp, limit=10)
+    assert [s.job_id for s in sugg] == ["j3"]
+
+
+# ---- accept / decline -----------------------------------------------------
+def test_accept_adds_to_worklist_and_clears_suggestion_queue():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    state.campaigns.matching = _Match({"j1": (88.0, ())})
+    camp = _camp(state, min_fit=50)
+    camp.suggested_job_ids = ["j1"]
+    state.campaigns.campaigns.add(camp)
+    camp = state.campaigns.accept(camp, ["j1"])
+    assert camp.job_ids == ["j1"] and camp.suggested_job_ids == []
+
+
+def test_decline_is_never_re_suggested_by_the_sweep():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    state.campaigns.matching = _Match({"j1": (88.0, ())})
+    camp = _camp(state, min_fit=50)
+    camp = state.campaigns.decline(camp, ["j1"])
+    assert state.campaigns.sweep("u1") == {}            # nothing new to announce
+    camp = state.campaigns.get(camp.id, "u1")
+    assert camp.suggested_job_ids == []
+
+
+# ---- the reaping sweep ----------------------------------------------------
+def test_sweep_announces_new_in_scope_matches_and_is_idempotent():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    _job(state, "j2", "Python Two")
+    state.campaigns.matching = _Match({"j1": (90.0, ()), "j2": (82.0, ())})
+    camp = _camp(state, min_fit=50, title_keywords=["python"])
+    found = state.campaigns.sweep("u1")
+    assert found == {camp.id: 2}
+    camp = state.campaigns.get(camp.id, "u1")
+    assert set(camp.suggested_job_ids) == {"j1", "j2"} and camp.last_swept_at is not None
+    # A notification was raised asking to add them.
+    notes = [n for n in state.notifications.find(user_id="u1") if "campaign" in n.message.lower()]
+    assert notes and "add" in notes[0].message.lower()
+    # Second sweep finds nothing new (already suggested).
+    assert state.campaigns.sweep("u1") == {}
+
+
+def test_sweep_skips_paused_campaigns():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    state.campaigns.matching = _Match({"j1": (90.0, ())})
+    camp = _camp(state, min_fit=50)
+    state.campaigns.set_status(camp.id, "u1", CAMPAIGN_PAUSED)
+    assert state.campaigns.sweep("u1") == {}
+
+
+# ---- automation: campaign owns a grant, never submits on its own ----------
+def test_auto_apply_creates_a_worklist_bound_grant_and_syncs():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    _job(state, "j2", "Python Two")
+    state.campaigns.matching = _Match({"j1": (90.0, ()), "j2": (85.0, ())})
+    camp = _camp(state, min_fit=50)
+    camp = state.campaigns.accept(camp, ["j1"])
+    camp = state.campaigns.set_auto_apply(camp, True, max_submits=5, daily_cap=3)
+    assert camp.auto_apply and camp.grant_id
+    grant = state.auto_apply.get_grant(camp.grant_id, "u1")
+    assert grant.scope == "jobs" and grant.job_ids == ["j1"]   # bound to the worklist
+    assert grant.max_submits == 5 and grant.daily_cap == 3
+    # Adding to the worklist syncs the grant.
+    camp = state.campaigns.accept(camp, ["j2"])
+    grant = state.auto_apply.get_grant(camp.grant_id, "u1")
+    assert grant.job_ids == ["j1", "j2"]
+    # Turning automation off pauses (keeps) the grant.
+    camp = state.campaigns.set_auto_apply(camp, False)
+    assert camp.auto_apply is False
+    assert state.auto_apply.get_grant(camp.grant_id, "u1").status == "paused"
+
+
+def test_run_dry_previews_without_submitting():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    state.campaigns.matching = _Match({"j1": (90.0, ())})
+    camp = _camp(state, min_fit=50)
+    camp = state.campaigns.accept(camp, ["j1"])
+    camp = state.campaigns.set_auto_apply(camp, True)
+    res = state.campaigns.run(camp, dry_run=True)
+    assert res is not None and res.dry_run is True
+    # Dry run proposes, submits nothing, and records no application.
+    assert res.submitted == 0
+    assert not state.applications.find(user_id="u1")
+
+
+def test_run_without_automation_is_none():
+    state = _state()
+    _seed(state)
+    camp = _camp(state, min_fit=50)
+    assert state.campaigns.run(camp) is None
+
+
+# ---- tailoring advice -----------------------------------------------------
+def test_tailoring_advice_flags_only_worthwhile_gaps():
+    state = _state()
+    _seed(state)
+    _job(state, "j1", "Python One")
+    _job(state, "j2", "Python Two")
+    state.campaigns.matching = _Match({"j1": (88.0, ["kubernetes", "terraform"]), "j2": (90.0, [])})
+    camp = _camp(state, min_fit=50)
+    camp = state.campaigns.accept(camp, ["j1", "j2"])
+    advice = state.campaigns.tailoring_advice(camp)
+    assert [a["job_id"] for a in advice] == ["j1"]      # only the one with a real gap
+    assert "kubernetes" in advice[0]["gaps"]
+
+
+# ---- API + ownership ------------------------------------------------------
+def _client():
+    state = _state()
+    return state, TestClient(create_app(state=state))
+
+
+def _auth(c, email="camp@x.com"):
+    c.post("/api/v1/auth/register", json={"email": email, "password": "supersecret", "full_name": "C"})
+    tok = c.post("/api/v1/auth/login", json={"email": email, "password": "supersecret"}).json()
+    return {"Authorization": f"Bearer {tok['access_token']}"}
+
+
+def test_api_create_list_and_owner_scoped():
+    state, c = _client()
+    h = _auth(c)
+    r = c.post("/api/v1/campaigns", headers=h, json={"name": "Push", "scope": {"min_fit": 50}})
+    assert r.status_code == 201
+    cid = r.json()["id"]
+    assert c.get("/api/v1/campaigns", headers=h).status_code == 200
+    # A different user can't see or fetch it.
+    h2 = _auth(c, email="other@x.com")
+    assert c.get(f"/api/v1/campaigns/{cid}", headers=h2).status_code == 404
+    assert c.get("/api/v1/campaigns", headers=h2).json() == []
+
+
+def test_api_requires_auth():
+    _, c = _client()
+    assert c.get("/api/v1/campaigns").status_code == 401
+
+
+# ---- NLU: the assistant understands campaign asks -------------------------
+def test_campaign_intents_are_understood():
+    from jobsearch.engines.assistant.intent import interpret
+    start = interpret("start a campaign")
+    assert start.intent == "start_playbook" and start.slots.get("playbook") == "campaign"
+    nav = interpret("take me to my campaign")
+    assert nav.intent == "navigate" and nav.slots.get("section") == "campaigns"
+
+
+def test_api_accept_and_auto_apply_flow():
+    state, c = _client()
+    h = _auth(c)
+    # Seed a scorable profile + a job for THIS user, with a deterministic matcher.
+    uid = state.users.find(email="camp@x.com")[0].id
+    p = UserProfile(user_id=uid)
+    p.preferences.target_roles = ["Backend Engineer"]
+    p.skills = ["python"]
+    state.profiles.add(p)
+    _job(state, "j1", "Senior Python Engineer")
+    state.campaigns.matching = _Match({"j1": (90.0, ())})
+    cid = c.post("/api/v1/campaigns", headers=h, json={"scope": {"min_fit": 50}}).json()["id"]
+    sugg = c.get(f"/api/v1/campaigns/{cid}/suggestions", headers=h).json()
+    assert [s["job_id"] for s in sugg] == ["j1"]
+    out = c.post(f"/api/v1/campaigns/{cid}/accept", headers=h, json={"job_ids": ["j1"]}).json()
+    assert out["worklist"] == 1
+    on = c.post(f"/api/v1/campaigns/{cid}/auto-apply", headers=h,
+                json={"on": True, "max_submits": 4}).json()
+    assert on["auto_apply"] is True and on["grant_id"]
+    # Dry run previews; nothing submitted.
+    run = c.post(f"/api/v1/campaigns/{cid}/run?dry_run=true", headers=h).json()
+    assert run["dry_run"] is True and run["submitted"] == 0

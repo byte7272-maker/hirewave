@@ -11,6 +11,7 @@ from jobsearch.models import (
     Application,
     AssistantError,
     AutoApplyGrant,
+    Campaign,
     KnowledgeEntry,
     AutomationAction,
     AutomationConsent,
@@ -109,6 +110,7 @@ class Repositories:
     practice_sessions: Repository[PracticeSession]
     practice_signals: Repository[PracticeSignal]
     auto_apply_grants: Repository[AutoApplyGrant]
+    campaigns: Repository[Campaign]
     reminder_prefs: Repository[ReminderPrefs]
     documents: Repository[StoredDocument]
     signup_invites: Repository[SignupInvite]
@@ -169,6 +171,7 @@ def build_repositories(
             practice_sessions=InMemoryRepository(),
             practice_signals=InMemoryRepository(),
             auto_apply_grants=InMemoryRepository(),
+            campaigns=InMemoryRepository(),
             reminder_prefs=InMemoryRepository(id_attr="user_id"),
             documents=InMemoryRepository(),
             signup_invites=InMemoryRepository(),
@@ -229,6 +232,7 @@ def build_repositories(
         practice_sessions=repo("practice_sessions"),
         practice_signals=repo("practice_signals"),
         auto_apply_grants=repo("auto_apply_grants"),
+        campaigns=repo("campaigns"),
         reminder_prefs=repo("reminder_prefs"),
         documents=repo("documents"),
         signup_invites=repo("signup_invites"),

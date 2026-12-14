@@ -1112,6 +1112,43 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
              "highlight": "Daily/weekly limits"},
         ],
     },
+    "campaigns": {
+        "purpose": "A campaign is a focused push toward a goal: I suggest in-scope jobs, announce "
+                   "fresh matches as they're reaped and ask to add them, and — with your "
+                   "permission — auto-apply the ones you accept, flagging where tailoring helps.",
+        "current": "the open campaign",
+        "walkthrough": "campaign",
+        "actions": [
+            _action("Start a campaign", "create", ["campaign"], "start_playbook", {"playbook": "campaign"}),
+            _action("Show suggested jobs", "review", ["campaign"], "navigate", {"section": "campaigns"}),
+            _action("Add these to my campaign", "accept", ["campaign", "jobs"], "navigate", {"section": "campaigns"}),
+            _action("Turn on auto-apply", "connect", ["campaign"], "navigate", {"section": "campaigns"}),
+        ],
+        "controls": [
+            {"label": "Scope", "does": "What counts as in-scope: a fit bar plus any role/location/category filters."},
+            {"label": "Worklist", "does": "The jobs you've accepted — automation acts only on these."},
+            {"label": "Suggestions", "does": "Fresh in-scope matches I found; add or skip each."},
+            {"label": "Auto-apply", "does": "Queue the worklist for you; every send still needs your OK."},
+        ],
+        "offers": [
+            _offer("Want me to start a campaign and suggest jobs to apply to?",
+                   "start_playbook", {"playbook": "campaign"}),
+        ],
+        "steps": [
+            {"say": "A campaign is your focused push — I keep finding in-scope jobs and line them up.",
+             "highlight": "Suggestions"},
+            {"say": "Set the scope — a fit bar and any filters — so I only suggest what you actually want.",
+             "highlight": "Scope"},
+            {"say": "As I reap new matches I'll announce them and ask to add them to your worklist.",
+             "highlight": "Suggestions"},
+            {"say": "Turn on auto-apply and I'll queue the worklist — nothing sends until you approve each one.",
+             "highlight": "Auto-apply"},
+        ],
+        "readouts": [
+            {"key": "suggested", "label": "Suggested", "source": "campaigns.suggested", "highlight": "Suggestions"},
+            {"key": "worklist", "label": "Worklist", "source": "campaigns.worklist", "highlight": "Worklist"},
+        ],
+    },
     "interview": {
         "purpose": "Practice interviews with spoken questions and feedback.",
         "current": None,

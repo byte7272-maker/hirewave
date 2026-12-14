@@ -1,0 +1,223 @@
+"""Campaigns — a curated, goal-oriented application push.
+
+A campaign suggests which in-scope jobs to apply to, announces freshly-reaped matches and asks
+to add them, and — with the user's standing permission — auto-applies the accepted worklist.
+Automation runs ONLY through the auto-apply grant path, which never submits autonomously: a run
+queues each worklist job for the user's per-application approval (or an assisted Apply click).
+Every endpoint is owner-scoped.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from jobsearch.api.deps import CurrentUser, StateDep
+from jobsearch.models import CampaignScope
+from jobsearch.models.campaign import CAMPAIGN_ACTIVE, CAMPAIGN_ARCHIVED, CAMPAIGN_PAUSED
+
+router = APIRouter(prefix="/api/v1/campaigns", tags=["campaigns"])
+
+
+# ---- schemas -------------------------------------------------------------
+class ScopeIn(BaseModel):
+    min_fit: float = 70.0
+    title_keywords: list[str] = Field(default_factory=list)
+    locations: list[str] = Field(default_factory=list)
+    remote: Optional[bool] = None
+    categories: list[str] = Field(default_factory=list)
+
+
+class CreateCampaignRequest(BaseModel):
+    name: str = ""
+    goal: str = ""
+    scope: Optional[ScopeIn] = None
+    auto_apply: bool = False
+    mode: str = "auto"  # auto | assisted
+    max_submits: int = 10
+    daily_cap: int = 5
+    require_verified: bool = True
+
+
+class SetStatusRequest(BaseModel):
+    status: str  # active | paused | archived
+
+
+class JobIdsRequest(BaseModel):
+    job_ids: list[str] = Field(default_factory=list)
+
+
+class AutoApplyRequest(BaseModel):
+    on: bool
+    mode: str = "auto"
+    max_submits: int = 10
+    daily_cap: int = 5
+    require_verified: bool = True
+    interval_minutes: int = 0
+
+
+class CampaignOut(BaseModel):
+    id: str
+    name: str
+    goal: str
+    status: str
+    scope: ScopeIn
+    job_ids: list[str]
+    suggested_job_ids: list[str]
+    declined_job_ids: list[str]
+    auto_apply: bool
+    grant_id: str
+    created_at: str
+    updated_at: str
+    last_swept_at: Optional[str] = None
+    # live counts
+    worklist: int = 0
+    suggested: int = 0
+    applied: int = 0
+    pending_approval: int = 0
+    tailor_recommended: int = 0
+
+
+class SuggestionOut(BaseModel):
+    job_id: str
+    title: str
+    company: str
+    score: int
+    verdict: str
+    reason: str
+    tailor: bool
+    tailor_reason: str
+    announced: bool
+
+
+# ---- helpers -------------------------------------------------------------
+def _iso(dt) -> Optional[str]:
+    return dt.isoformat() if dt else None
+
+
+def _out(state, camp) -> CampaignOut:
+    v = state.campaigns.view(camp)
+    return CampaignOut(
+        id=camp.id, name=camp.name, goal=camp.goal, status=camp.status,
+        scope=ScopeIn(**camp.scope.model_dump()),
+        job_ids=camp.job_ids, suggested_job_ids=camp.suggested_job_ids,
+        declined_job_ids=camp.declined_job_ids, auto_apply=camp.auto_apply,
+        grant_id=camp.grant_id, created_at=camp.created_at.isoformat(),
+        updated_at=camp.updated_at.isoformat(), last_swept_at=_iso(camp.last_swept_at),
+        worklist=v.worklist, suggested=v.suggested, applied=v.applied,
+        pending_approval=v.pending_approval, tailor_recommended=v.tailor_recommended,
+    )
+
+
+def _require(state, campaign_id: str, user) :
+    camp = state.campaigns.get(campaign_id, user.id)
+    if camp is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "campaign not found")
+    return camp
+
+
+# ---- CRUD ----------------------------------------------------------------
+@router.get("")
+def list_campaigns(user: CurrentUser, state: StateDep) -> list[CampaignOut]:
+    return [_out(state, c) for c in state.campaigns.list(user.id)]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_campaign(body: CreateCampaignRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
+    scope = CampaignScope(**body.scope.model_dump()) if body.scope else CampaignScope()
+    camp = state.campaigns.create(
+        user.id, name=body.name, goal=body.goal, scope=scope, auto_apply=body.auto_apply,
+        mode=body.mode, max_submits=body.max_submits, daily_cap=body.daily_cap,
+        require_verified=body.require_verified,
+    )
+    return _out(state, camp)
+
+
+@router.get("/{campaign_id}")
+def get_campaign(campaign_id: str, user: CurrentUser, state: StateDep) -> CampaignOut:
+    return _out(state, _require(state, campaign_id, user))
+
+
+@router.post("/{campaign_id}/status")
+def set_status(campaign_id: str, body: SetStatusRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
+    if body.status not in (CAMPAIGN_ACTIVE, CAMPAIGN_PAUSED, CAMPAIGN_ARCHIVED):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid status")
+    _require(state, campaign_id, user)
+    camp = state.campaigns.set_status(campaign_id, user.id, body.status)
+    return _out(state, camp)
+
+
+@router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_campaign(campaign_id: str, user: CurrentUser, state: StateDep) -> None:
+    _require(state, campaign_id, user)
+    state.campaigns.delete(campaign_id, user.id)
+
+
+# ---- suggestions + curation ---------------------------------------------
+@router.get("/{campaign_id}/suggestions")
+def suggestions(
+    campaign_id: str, user: CurrentUser, state: StateDep,
+    limit: int = Query(5, ge=1, le=25),
+) -> list[SuggestionOut]:
+    camp = _require(state, campaign_id, user)
+    return [SuggestionOut(**s.__dict__) for s in state.campaigns.suggest(camp, limit=limit)]
+
+
+@router.post("/{campaign_id}/accept")
+def accept(campaign_id: str, body: JobIdsRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
+    camp = _require(state, campaign_id, user)
+    return _out(state, state.campaigns.accept(camp, body.job_ids))
+
+
+@router.post("/{campaign_id}/decline")
+def decline(campaign_id: str, body: JobIdsRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
+    camp = _require(state, campaign_id, user)
+    return _out(state, state.campaigns.decline(camp, body.job_ids))
+
+
+@router.post("/{campaign_id}/remove")
+def remove(campaign_id: str, body: JobIdsRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
+    camp = _require(state, campaign_id, user)
+    return _out(state, state.campaigns.remove_jobs(camp, body.job_ids))
+
+
+@router.get("/{campaign_id}/tailoring")
+def tailoring(campaign_id: str, user: CurrentUser, state: StateDep) -> list[dict]:
+    camp = _require(state, campaign_id, user)
+    return state.campaigns.tailoring_advice(camp)
+
+
+# ---- automation ----------------------------------------------------------
+@router.post("/{campaign_id}/auto-apply")
+def set_auto_apply(campaign_id: str, body: AutoApplyRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
+    camp = _require(state, campaign_id, user)
+    camp = state.campaigns.set_auto_apply(
+        camp, body.on, mode=body.mode, max_submits=body.max_submits,
+        daily_cap=body.daily_cap, require_verified=body.require_verified,
+        interval_minutes=body.interval_minutes,
+    )
+    return _out(state, camp)
+
+
+@router.post("/{campaign_id}/run")
+def run(
+    campaign_id: str, user: CurrentUser, state: StateDep,
+    dry_run: bool = Query(True, description="preview without queuing; false queues for approval"),
+    limit: Optional[int] = Query(None, ge=1),
+) -> dict:
+    """Run the campaign's automation. A dry run previews which worklist jobs would be queued; a
+    real run queues them for your per-application approval (nothing is submitted until you
+    approve each one). 404/409 when the campaign has no active automation."""
+    camp = _require(state, campaign_id, user)
+    res = state.campaigns.run(camp, dry_run=dry_run, limit=limit)
+    if res is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "campaign has no active automation")
+    return {
+        "grant_id": res.grant_id, "dry_run": res.dry_run, "eligible": res.eligible,
+        "attempted": res.attempted, "submitted": res.submitted,
+        "simulated": res.simulated, "detail": res.detail,
+        "outcomes": [{"job_id": o.job_id, "title": o.title, "company": o.company,
+                      "status": o.status, "detail": o.detail} for o in res.outcomes],
+    }

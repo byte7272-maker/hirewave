@@ -6,6 +6,11 @@ from jobsearch.engines.assistant.auto_apply import (
     QueueItem,
     RunResult,
 )
+from jobsearch.engines.assistant.campaign import (
+    CampaignEngine,
+    CampaignView,
+    Suggestion,
+)
 from jobsearch.engines.assistant.draft_prep import DraftPrepEngine
 from jobsearch.engines.assistant.engine import AssistantEngine, demo_application_form
 from jobsearch.engines.assistant.form_fill import (
@@ -27,6 +32,9 @@ __all__ = [
     "JobOutcome",
     "QueueItem",
     "RunResult",
+    "CampaignEngine",
+    "CampaignView",
+    "Suggestion",
     "DraftPrepEngine",
     "FillEntry",
     "FillPlan",
