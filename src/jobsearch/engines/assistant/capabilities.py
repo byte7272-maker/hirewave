@@ -1239,6 +1239,58 @@ def is_destructive(verb: str) -> bool:
     return (verb or "").lower() in DESTRUCTIVE_VERBS
 
 
+#: The app's major functions, each gathering one or more capability sections — the backbone of
+#: the capability map (the full-view, collapsible "what can the assistant do?" board) and the
+#: setup wizard. Declarative and ordered: a fresh user reads top-to-bottom as a getting-started
+#: path, an experienced one as a menu. Sections absent from CAPABILITIES are skipped.
+CAPABILITY_GROUPS = [
+    {"key": "home", "title": "Overview",
+     "subtitle": "Where you stand and the one thing to do next.", "sections": ["dashboard"]},
+    {"key": "discover", "title": "Find jobs",
+     "subtitle": "Pull roles in from your sources and see what actually fits.",
+     "sections": ["matches", "connect", "inbox"]},
+    {"key": "documents", "title": "Your documents",
+     "subtitle": "Shape your résumé and cover letters, and tailor them to a role.",
+     "sections": ["documents"]},
+    {"key": "apply", "title": "Apply & automate",
+     "subtitle": "Run a campaign and let it apply within rules you set — you approve every send.",
+     "sections": ["campaigns", "auto_apply"]},
+    {"key": "prepare", "title": "Interview prep",
+     "subtitle": "Rehearse out loud and get feedback before the real thing.",
+     "sections": ["interview"]},
+]
+
+
+def capability_map() -> dict[str, Any]:
+    """A compact, grouped, collapsible view of what the assistant can do — chips per capability,
+    organized by the app's major functions. Pure/declarative (no user state); the endpoint layers
+    on the user's current goal and setup progress. Each chip carries the concrete {intent, slots}
+    action, so the map can *launch* a capability, not just describe it."""
+    groups = []
+    for g in CAPABILITY_GROUPS:
+        present = [s for s in g["sections"] if s in CAPABILITIES]
+        chips = []
+        for sec in present:
+            cap = CAPABILITIES[sec]
+            for a in cap.get("actions", []):
+                chips.append({
+                    "label": a["label"], "section": sec, "verb": a["verb"],
+                    "intent": a["intent"], "slots": dict(a.get("slots") or {}),
+                    "destructive": bool(a.get("destructive", False)),
+                    "walkthrough": cap.get("walkthrough"),
+                })
+        if not chips:
+            continue
+        groups.append({
+            "key": g["key"], "title": g["title"], "subtitle": g["subtitle"],
+            "sections": present,
+            # The lead section's one-line purpose, for the group header.
+            "purpose": CAPABILITIES[present[0]]["purpose"],
+            "chips": chips,
+        })
+    return {"version": VERSION, "groups": groups}
+
+
 def manifest() -> dict[str, Any]:
     """The whole capability manifest, JSON-serializable, for ``GET /assistant/capabilities``.
     One declarative description of every feature the assistant behaves over."""

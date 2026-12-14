@@ -10747,3 +10747,58 @@ campaigns section (also armed as the yes/no offer). A hard blocker (set preferen
 approvals or verifications waiting) still leads — the campaign nudge never jumps a hard gate — so
 render it exactly like any other next-step: blocker first, else the campaign move, else the
 briefing recommendation.
+
+---
+
+## P374 — Capability map: a full-view board of what the assistant can do (+ setup wizard)
+
+**Why:** new users don't know what the assistant can do, and experienced ones want a fast menu.
+This is one full-view page/overlay: collapsible chips organized by the app's major functions, with
+the assistant's current goal spotlighted so guidance lands inline with what the user is trying to
+do — and the same board doubles as the getting-started wizard.
+
+**Endpoint (live):** `GET /api/v1/assistant/capability-map` →
+```
+{
+  goal: {reply, action, focus, kind, is_blocker} | null,   // same block as /next-step
+  recommended_section: "campaigns" | null,                 // the section the goal points at
+  groups: [ { key, title, subtitle, purpose, sections, recommended,
+              chips: [ { label, section, verb, intent, slots, destructive, walkthrough, recommended } ] } ],
+  wizard: { steps: [ { key, title, why, done, action, group } ], next, complete, done, total }
+}
+```
+- **Groups** (ordered): `home` (Overview), `discover` (Find jobs), `documents` (Your documents),
+  `apply` (Apply & automate), `prepare` (Interview prep). Each chip's `{intent, slots}` is a real,
+  guarded action — dispatch it exactly as you dispatch interpreted intents, so a chip *launches* the
+  capability, not just describes it. `walkthrough` (when present) is the playbook to run for a guided
+  tour of that section.
+- **Goal-aware:** render `goal` as a banner at the top ("Your next move" + a one-tap button that runs
+  `goal.action`). `recommended_section` names the section to spotlight; the group containing it has
+  `recommended:true` (auto-expand it, 2px accent border), and the single best chip in it has
+  `recommended:true` (accent pill with a ▶). A hard blocker (`goal.is_blocker`) points outside the
+  map groups (e.g. preferences) — then lead with the **wizard** step instead.
+- **Wizard:** `steps` is the getting-started path, each grounded in a real signal (not a stored
+  flag) so it's always honest: `preferences → resume → sources → campaign → automate`. `done` per
+  step, `next` = first unfinished, `complete` when all done. Each step ties to a `group` and carries
+  an `action` to run it. Show a progress rail (`done/total`) and, for an incomplete account, lead the
+  board with the `next` step; mark finished groups with a check.
+
+**Build (page OR right-pane overlay — full view):**
+1. Top: the goal banner (hidden if `goal` is null) + the wizard progress rail.
+2. The five groups as collapsible cards (chevron, `aria-expanded`); collapsed by default EXCEPT the
+   `recommended` group, which starts open. Finished wizard groups get a check in the header.
+3. Chips as pills inside each group; a `recommended` chip is accented with a ▶ and, on click, runs
+   its action. A `destructive:true` chip confirms first (reuse the existing confirm pattern).
+4. Make it reachable two ways: a persistent "What can you do?" entry (opens the board), and as the
+   setup wizard on first run / until `wizard.complete` (the same board, scrolled to `next`).
+5. The assistant can drive it: when it says "here's what I can do for X", open the board scrolled to
+   the relevant group and speak that group's `purpose`.
+
+### Acceptance
+- A brand-new account opens the board as a wizard: progress 0/5, leads with "Tell me what you're
+  looking for", groups collapsed.
+- Once preferences + résumé + a campaign exist, those steps read done and the rail advances to
+  "sources".
+- With an active campaign that has matches waiting, the board spotlights **Apply & automate**
+  (expanded, accented) and the goal banner says "add them to your campaign".
+- Every chip launches its capability via its `{intent, slots}`; nothing is a dead label.

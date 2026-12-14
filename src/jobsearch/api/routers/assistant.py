@@ -255,6 +255,104 @@ def capabilities(
     return caps.manifest()
 
 
+#: Which capability section the current goal points at — so the map can spotlight it. A navigate
+#: goal names its section directly; otherwise map the next-step kind to the section that advances
+#: it. None when the goal lives outside the map (e.g. an onboarding/preferences blocker).
+def _goal_section(goal: dict) -> Optional[str]:
+    if not goal:
+        return None
+    act = goal.get("action") or {}
+    if act.get("intent") == "navigate":
+        return (act.get("slots") or {}).get("section")
+    return {"resume": "documents", "campaign": "campaigns", "apply": "matches",
+            "prep": "matches", "verify": "matches", "explore": "matches"}.get(goal.get("kind", ""))
+
+
+def _setup_wizard(state, user_id: str, goal_section: Optional[str]) -> dict:
+    """The getting-started checklist, each step grounded in a real signal (not a stored flag), so
+    it's always honest even if the user set things up outside the wizard. ``next`` is the first
+    unfinished step — the map leads with it."""
+    from jobsearch.engines.sourcing.relevance import preference_terms
+
+    prof = state.profiles.get(user_id) or UserProfile(user_id=user_id)
+    has_pref = bool(preference_terms(getattr(prof, "preferences", None)))
+    has_resume = any(not getattr(r, "is_sample", False) for r in state.resumes.find(user_id=user_id))
+    try:
+        has_source = bool(state.auto_apply.list_sessions(user_id))
+    except Exception:  # noqa: BLE001
+        has_source = False
+    camps = []
+    try:
+        camps = state.campaigns.list(user_id)
+    except Exception:  # noqa: BLE001
+        camps = []
+    has_campaign = bool(camps)
+    try:
+        has_auto = any(getattr(c, "auto_apply", False) for c in camps) or bool(
+            state.auto_apply.list_grants(user_id))
+    except Exception:  # noqa: BLE001
+        has_auto = any(getattr(c, "auto_apply", False) for c in camps)
+
+    steps = [
+        {"key": "preferences", "title": "Tell me what you're looking for",
+         "why": "So I only surface roles you actually want.", "done": has_pref,
+         "action": {"intent": "navigate", "slots": {"section": "onboarding"}}, "group": "home"},
+        {"key": "resume", "title": "Add your résumé",
+         "why": "I rank and tailor against it.", "done": has_resume,
+         "action": {"intent": "navigate", "slots": {"section": "documents"}}, "group": "documents"},
+        {"key": "sources", "title": "Connect where your jobs come from",
+         "why": "Email alerts and job sites flow into one ranked list.", "done": has_source,
+         "action": {"intent": "start_playbook", "slots": {"playbook": "connect_source"}},
+         "group": "discover"},
+        {"key": "campaign", "title": "Start a campaign",
+         "why": "A focused push — I suggest in-scope jobs and announce new ones.", "done": has_campaign,
+         "action": {"intent": "start_playbook", "slots": {"playbook": "campaign"}}, "group": "apply"},
+        {"key": "automate", "title": "Let it apply within your rules",
+         "why": "I queue your worklist — you approve every send.", "done": has_auto,
+         "action": {"intent": "navigate", "slots": {"section": "campaigns"}}, "group": "apply"},
+    ]
+    nxt = next((s["key"] for s in steps if not s["done"]), None)
+    return {"steps": steps, "next": nxt, "complete": nxt is None,
+            "done": sum(1 for s in steps if s["done"]), "total": len(steps)}
+
+
+@router.get("/capability-map")
+def capability_map(user: CurrentUser, state: StateDep) -> dict:
+    """The full-view capability board: collapsible chips organized by the app's major functions,
+    with the assistant's current goal spotlighted so guidance lands inline with what the user is
+    trying to do — and a setup wizard woven through the same groups.
+
+    - ``goal`` — the user's single next move (same block as /next-step); the map leads with it.
+    - ``recommended_section`` / per-group & per-chip ``recommended`` — what to highlight / auto-expand.
+    - ``wizard`` — the getting-started checklist; each step ties to a group so the map doubles as
+      the setup flow. The client collapses finished groups and opens the one the goal points at."""
+    from jobsearch.engines.assistant.capabilities import capability_map as _caps_map
+
+    base = _caps_map()
+    goal = _next_step_block(state, user.id)
+    goal_section = _goal_section(goal)
+    goal_action = goal.get("action") if goal else None
+
+    for g in base["groups"]:
+        g_reco = goal_section in g["sections"] if goal_section else False
+        g["recommended"] = g_reco
+        for chip in g["chips"]:
+            # A chip is recommended when it's in the goal's section AND (no specific action, or its
+            # intent matches the goal's) — so the single best move stands out, not the whole group.
+            chip["recommended"] = bool(
+                g_reco and chip["section"] == goal_section
+                and (goal_action is None or chip["intent"] == goal_action.get("intent"))
+            )
+
+    return {
+        "version": base["version"],
+        "goal": goal or None,
+        "recommended_section": goal_section,
+        "groups": base["groups"],
+        "wizard": _setup_wizard(state, user.id, goal_section),
+    }
+
+
 def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one}" if n == 1 else f"{n} {many}"
 
