@@ -252,6 +252,56 @@ def test_campaign_intents_are_understood():
     assert nav.intent == "navigate" and nav.slots.get("section") == "campaigns"
 
 
+# ---- the campaign surfaces in /next-step ---------------------------------
+def _profile_for(state, email):
+    """Seed a user past the Daily Briefing's hard blockers (preferences + a real résumé), so the
+    campaign nudge is free to surface as the next move."""
+    from jobsearch.models import Resume
+    uid = state.users.find(email=email)[0].id
+    p = UserProfile(user_id=uid)
+    p.preferences.target_roles = ["Backend Engineer"]
+    p.skills = ["python"]
+    state.profiles.add(p)
+    state.resumes.add(Resume(user_id=uid, target_role="Backend Engineer", is_sample=False))
+    return uid
+
+
+def test_next_step_surfaces_waiting_campaign_matches():
+    state, c = _client()
+    h = _auth(c, email="ns@x.com")
+    uid = _profile_for(state, "ns@x.com")
+    _job(state, "j1", "Senior Python Engineer")
+    _job(state, "j2", "Python Platform Engineer")
+    state.campaigns.matching = _Match({"j1": (90.0, ()), "j2": (84.0, ())})
+    camp = state.campaigns.create(uid, name="SWE push", scope=CampaignScope(
+        min_fit=50, title_keywords=["python"]))
+    # The reaping sweep announced two in-scope matches.
+    state.campaigns.sweep(uid)
+    b = c.get("/api/v1/assistant/next-step", headers=h).json()
+    assert b["kind"] == "campaign"
+    assert "SWE push" in b["reply"] and "add" in b["reply"].lower()
+    assert b["action"] == {"intent": "navigate", "slots": {"section": "campaigns"}}
+    # And "what should I do next?" speaks the same campaign move.
+    r = c.post("/api/v1/assistant/interpret", headers=h,
+               json={"transcript": "what should I do next?"}).json()
+    assert "SWE push" in r["reply"] and r.get("offer", {}).get("on_yes", {}).get("intent") == "navigate"
+
+
+def test_hard_blocker_still_leads_over_a_campaign():
+    # A brand-new account (no preferences) with a campaign that has waiting matches: the
+    # preferences blocker must still lead — the campaign nudge never jumps a hard gate.
+    state, c = _client()
+    h = _auth(c, email="blk@x.com")
+    uid = state.users.find(email="blk@x.com")[0].id  # NB: no profile/preferences set
+    _job(state, "j1", "Senior Python Engineer")
+    state.campaigns.matching = _Match({"j1": (95.0, ())})
+    camp = state.campaigns.create(uid, name="Push", scope=CampaignScope(min_fit=50))
+    camp.suggested_job_ids = ["j1"]
+    state.campaigns.campaigns.add(camp)
+    b = c.get("/api/v1/assistant/next-step", headers=h).json()
+    assert b["kind"] == "preferences" and b["is_blocker"] is True
+
+
 def test_api_accept_and_auto_apply_flow():
     state, c = _client()
     h = _auth(c)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter, Header, HTTPException, Query, status
 
 from jobsearch.api.assistant_memory import (
@@ -319,22 +321,63 @@ def status_report(user: CurrentUser, state: StateDep) -> dict:
 def _next_step_block(state, user_id: str) -> dict:
     """The user's single most important next move, grounded in the live pipeline — reused by the
     status report, the /next-step answer, and the next-step enrichment of an interpreted
-    question. Best-effort: a hiccup never breaks the caller (returns an empty block)."""
+    question. Best-effort: a hiccup never breaks the caller (returns an empty block).
+
+    Layering: a hard blocker from the Daily Briefing (set your preferences / résumé, approvals or
+    verifications waiting) always leads — those gate everything. Otherwise, if the user is running
+    a campaign with matches waiting to be added, that's their chosen workflow, so it becomes the
+    next move ("add these N to your campaign"). Failing both, the briefing's recommendation."""
+    base: dict = {}
     try:
         from jobsearch.api.routers.dashboard import assemble_briefing
 
         ns = (assemble_briefing(state, user_id).get("next_step") or {})
-        if not ns.get("recommendation"):
-            return {}
-        return {
-            "reply": ns.get("recommendation", ""),
-            "action": ns.get("action"),
-            "focus": ns.get("focus", ""),
-            "kind": ns.get("kind", ""),
-            "is_blocker": bool(ns.get("is_blocker", False)),
-        }
+        if ns.get("recommendation"):
+            base = {
+                "reply": ns.get("recommendation", ""),
+                "action": ns.get("action"),
+                "focus": ns.get("focus", ""),
+                "kind": ns.get("kind", ""),
+                "is_blocker": bool(ns.get("is_blocker", False)),
+            }
     except Exception:  # noqa: BLE001 — guidance must never break the caller
-        return {}
+        base = {}
+
+    # Hard blockers gate progress — never jump the queue with a campaign nudge.
+    if base.get("is_blocker"):
+        return base
+    camp = _campaign_next_step(state, user_id)
+    return camp or base
+
+
+def _campaign_next_step(state, user_id: str) -> Optional[dict]:
+    """If the user has an active campaign with in-scope matches waiting to be added (announced by
+    the reaping sweep, or found fresh now), make "add them to the worklist" the next move — the
+    campaign is the workflow they chose. Returns a next-step block, or None. Best-effort."""
+    try:
+        from jobsearch.models.campaign import CAMPAIGN_ACTIVE
+
+        for camp in state.campaigns.list(user_id):
+            if camp.status != CAMPAIGN_ACTIVE:
+                continue
+            n = len(camp.suggested_job_ids)  # already announced (cheap)
+            if n == 0:  # none announced yet — look for fresh in-scope candidates (one scan)
+                n = len(state.campaigns.suggest(camp, limit=5))
+            if n <= 0:
+                continue
+            them = "them" if n != 1 else "it"
+            plural = "es" if n != 1 else ""
+            return {
+                "reply": (f"You've got {n} in-scope match{plural} waiting for your campaign "
+                          f"'{camp.name}' — want to add {them} to the worklist?"),
+                "action": {"intent": "navigate", "slots": {"section": "campaigns"}},
+                "focus": camp.name,
+                "kind": "campaign",
+                "is_blocker": False,
+            }
+    except Exception:  # noqa: BLE001 — never break the next-step answer
+        return None
+    return None
 
 
 @router.get("/walk/matches")

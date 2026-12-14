@@ -10738,3 +10738,12 @@ for your campaign 'X' — add them?"* Render these as an **add / skip** card per
 - Turning on auto-apply binds the worklist; a dry run previews and submits nothing; a real run only
   queues for per-application approval.
 - Tailoring is recommended only where there's a real gap on an otherwise solid fit.
+
+**Next-step integration (P371):** `GET /assistant/next-step`, `GET /assistant/status`, and the
+"what should I do next?" interpret answer now surface the campaign when one is active and has
+matches waiting to be added — e.g. *"You've got 3 in-scope matches waiting for your campaign 'X' —
+want to add them to the worklist?"* with `kind:"campaign"` and an `action` that navigates to the
+campaigns section (also armed as the yes/no offer). A hard blocker (set preferences / résumé,
+approvals or verifications waiting) still leads — the campaign nudge never jumps a hard gate — so
+render it exactly like any other next-step: blocker first, else the campaign move, else the
+briefing recommendation.
