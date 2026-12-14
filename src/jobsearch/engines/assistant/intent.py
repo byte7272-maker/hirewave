@@ -1792,11 +1792,22 @@ def _deterministic(text: str, context: dict) -> IntentResult:
         if "match" in section:
             return IntentResult("start_playbook", 0.8, {"playbook": "walk_matches"})
 
-    # options / help — only when the request IS "what can I do / help", NOT when "help me"
-    # merely prefixes a concrete request ("help me tighten my experience" → edit, not help).
-    if (has("what can i do", "what can you do", "read my options", "what are my options",
-            "show me my options", "what else can i do")
-            or re.fullmatch(r"(help|help me|please help|i need help|options|the menu|menu|what now)", t)):
+    # options / help — the "what can you do / what are my options" family, all routed the same.
+    # NOTE _norm strips "can you" as filler, so "what can you do" arrives here as "what do" and
+    # "what can you help me with" as "what help me with" — match the NORMALIZED forms, not the raw
+    # phrases. Guarded so a concrete "help me <verb>" ("help me tighten my experience" → edit) and
+    # "what should I do next" (handled above → next-step) still win.
+    if (has("what can i do", "what can i ask", "read my options", "what are my options",
+            "show me my options", "what else can i do", "what are my choices", "what do you do",
+            "what you do", "what this app", "what can this app", "what can this do", "what help",
+            "list your capabilities", "what features",
+            "what else is there", "what can you offer", "what you offer", "what else you",
+            "what you can do", "what you can offer", "what i can do")
+            or re.search(r"\bwhat (are|do)(?: i| you| my| the)?.* (options?|choices?)\b", t)
+            or re.search(r"\bwhat (?:other )?(?:options?|choices?) (?:do|are)\b", t)
+            or re.search(r"\bwhat (?:do|offer)\s*$", t)  # "(show me) what [can you] do/offer"
+            or re.fullmatch(r"(help|help me|please help|i need help|options|the menu|menu|"
+                            r"what now|what do|what else do|what else)", t)):
         return IntentResult("read_options", 0.85)
 
     # yes / no — last among short commands so specific verbs win first

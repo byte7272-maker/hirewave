@@ -60,6 +60,30 @@ def test_new_capability_intents(utterance, intent):
 
 
 @pytest.mark.parametrize("utterance", [
+    # The whole "what can you do / what are my options" family routes to the capability board.
+    # _norm strips "can you" as filler, so these arrive in varied normalized shapes — all must land.
+    "what can I do", "what can you do", "what are my options", "what are my choices",
+    "what options do I have", "what other options do I have", "show me my options",
+    "show me what you can do", "tell me what you can do", "what can you help me with",
+    "what do you do", "what can I ask you", "what else can you do", "what else can I do",
+    "what can you offer", "list your capabilities", "what features do you have",
+    "what can this app do", "help", "options", "menu", "what now",
+])
+def test_options_family_all_route_to_read_options(utterance):
+    assert interpret(utterance).intent == "read_options"
+
+
+@pytest.mark.parametrize("utterance", [
+    # Guards: concrete requests and specific "what …" questions must NOT be hijacked by the menu.
+    "help me tighten my experience", "what should I do next", "what jobs can you find",
+    "what is my match score", "what can this match tell me", "what salary does this role pay",
+    "what do I need to apply", "what companies do you have",
+])
+def test_options_family_does_not_over_match(utterance):
+    assert interpret(utterance).intent != "read_options"
+
+
+@pytest.mark.parametrize("utterance", [
     "why is this a good match",
     "why is this recommended",
     "what should I do next",
