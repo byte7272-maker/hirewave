@@ -1927,7 +1927,13 @@ _INTENT_HELP: dict[str, str] = {
     "check_audio": "no sound / audio output troubleshooting.",
     "change_voice": "change the assistant's voice. slot: voice.",
     "set_rate": "change how FAST the assistant SPEAKS (talk slower/faster). NOT about editing text. slot: rate.",
-    "what_can_i_do": "list what the assistant can do / help / options.",
+    "what_can_i_do": "open the capability menu / options board — list what the assistant can do. "
+                     "The whole family routes here: 'what can you do', 'what can I do', 'what are my "
+                     "options', 'what are my choices', 'what options do I have', 'show me what you "
+                     "can do', 'what can you help me with', 'what can you offer', 'what else can I/you "
+                     "do', 'what features do you have', and bare 'help' / 'options' / 'menu' / 'what "
+                     "now'. (Returned as intent 'read_options'.) NOT 'what should I do next' — that is "
+                     "next-step guidance (answer_question) — and NOT 'help me <do a concrete thing>'.",
 }
 
 #: Worked examples spanning the casual-phrasing failure modes the deterministic pass misses.
