@@ -50,7 +50,10 @@ def _action_for(m: WalkMatch) -> Optional[dict]:
 
 
 _LEAD = {1: "Your top match is", 2: "Next is", 3: "Third is"}
-_VERDICT_WORD = {"strong": "a strong fit", "good": "a good fit", "fair": "a fair fit"}
+#: Keys MUST match scoring.fit_verdict's words (strong|solid|moderate|stretch) — the endpoint
+#: fills WalkMatch.verdict straight from it. A missing key would silently drop to "a fit".
+_VERDICT_WORD = {"strong": "a strong fit", "solid": "a solid fit",
+                 "moderate": "a workable fit", "stretch": "a stretch"}
 
 #: Recommendation → the spoken next-move clause + its yes/no chip labels.
 _REC_CLAUSE = {
@@ -122,6 +125,7 @@ def walk_matches(items: list[WalkMatch], *, limit: int = 3) -> dict:
             "title": m.title,
             "company": m.company,
             "score": m.score,
+            "verdict": m.verdict,
             "rank": i,
             "say": _step_say(i, m),
             "focus": m.title,              # the card to spotlight for this step

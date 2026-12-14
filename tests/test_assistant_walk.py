@@ -60,6 +60,19 @@ def test_walk_empty_is_graceful():
     assert out["count"] == 0 and out["steps"] == [] and out["outro_offer"] is None
 
 
+def test_verdict_words_cover_every_fit_band():
+    # Regression: the endpoint fills WalkMatch.verdict from scoring.fit_verdict, so every word it
+    # can return must be a key in _VERDICT_WORD — otherwise the say drops to a bare "a fit".
+    from jobsearch.engines.assistant.walk import _VERDICT_WORD
+    from jobsearch.engines.matching.scoring import fit_verdict
+    for score in (95, 70, 50, 20):
+        word, _ = fit_verdict(score)
+        assert word in _VERDICT_WORD, f"{word!r} (score {score}) missing from _VERDICT_WORD"
+    # And a solid-band match renders the verdict, not the fallback.
+    step = walk_matches([_m(verdict="solid", score=72)])["steps"][0]
+    assert "a solid fit at 72%" in step["say"] and step["verdict"] == "solid"
+
+
 # --- the endpoint (live ranking) --------------------------------------------
 def _app():
     state = AppState(settings=Settings(), exchanger=MockTokenExchanger())
