@@ -31,6 +31,26 @@ def test_capability_map_groups_major_functions_with_launchable_chips():
     assert any(c["slots"].get("playbook") == "campaign" for c in apply["chips"])
 
 
+def test_each_group_exposes_one_launchable_primary_door():
+    # P376: the minimal board renders ONE big door per group (not the full chip wall). Every
+    # group carries a `primary` with a label + a launchable {intent, slots}, and it opens the
+    # group's lead section so the default board is five plain doors.
+    m = capability_map()
+    lead = {"home": "dashboard", "discover": "matches", "documents": "documents",
+            "apply": "campaigns", "prepare": "interview"}
+    for g in m["groups"]:
+        p = g["primary"]
+        assert p["label"] and p["intent"] == "navigate"
+        assert p["section"] == lead[g["key"]] == g["sections"][0]
+        # The door opens the lead section (the slots name it, even when extra landing hints ride along).
+        assert p["slots"].get("section") == lead[g["key"]]
+        # The full set is still available for the optional "More" expand — nothing is dropped.
+        assert len(g["chips"]) >= 1
+    # The résumé door lands in the editor, not a bare section nav.
+    docs = next(g for g in m["groups"] if g["key"] == "documents")
+    assert docs["primary"]["slots"].get("view") == "editor"
+
+
 # ---- deterministic matching for the goal-aware path -----------------------
 class _Res:
     def __init__(self, job, score):

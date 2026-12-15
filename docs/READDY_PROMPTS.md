@@ -10835,3 +10835,89 @@ them in the FE):
   not a generic "I didn't catch that".
 - "what should I do next" still returns the single next move, NOT the board.
 - "help me tighten my experience" still routes to the résumé edit, NOT the board.
+
+## P376 — Make the "What can you do?" board MINIMAL (five big doors, Google-home simple)
+
+**Why:** the board from P374 currently renders every capability as its own chip — matches alone has
+six, documents a dozen — so "What can you do?" lands as a wall of small chips. That's the opposite of
+reassuring for a new user. The board must feel like the Google home page: almost nothing on screen,
+one obvious thing to do, and large, calm targets. Depth stays available, but it is NOT the first thing
+you see.
+
+**What's there today (observed live on `/dashboard/capabilities`, Full view):** the page stacks four
+busy things at once — (1) a good "YOUR NEXT MOVE" goal banner with a "Do it" button; (2) a "Getting
+started" wizard showing **five** inline chips; (3) the recommended group ("Find jobs", badged FOR YOU)
+**auto-expanded into ten chips** (Review my matches, Tailor, Research, Apply, Save, Find jobs like…,
+Connect a job site, Connect an email account, Remove a source, Import a job email); (4) a footer
+caption. Keep #1. Everything below it is the clutter to collapse.
+
+**Borrow the card you already have.** The existing **Simple view** (`/simple`) is already the right
+visual language: a 2-up grid of large, calm **cards** — icon, bold title, one plain sentence, one tiny
+stat line, and an "Open →" link, with the recommended card ring-highlighted. Render the five doors as
+**those same cards**. This board should look like Simple view's card grid, not like a settings page of
+chips. (The two stay separate surfaces — Simple view is the whole-app "simple mode"; this is the
+"What can you do?" board reached from Full view and from the P375 voice/typed ask.)
+
+**The backend now gives you exactly what a minimal board needs.** `GET /api/v1/assistant/capability-map`
+returns, for each of the five groups, a new **`primary`** object alongside the existing `chips`:
+
+```jsonc
+{
+  "recommended_section": "matches",
+  "goal": { … the single next move … },          // from P371 — lead with this
+  "groups": [
+    {
+      "key": "discover", "title": "Find jobs",
+      "subtitle": "Pull roles in from your sources and see what actually fits.",
+      "recommended": true,
+      "primary": {                                 // ← the ONE big door. Render THIS, not `chips`.
+        "label": "See my matches",
+        "section": "matches",
+        "intent": "navigate", "slots": { "section": "matches" },
+        "walkthrough": "walk_matches"
+      },
+      "chips": [ …the full set… ]                   // ← keep for an optional "More", hidden by default
+    }
+    // … home, documents, apply, prepare …
+  ]
+}
+```
+
+**Build the board like this:**
+1. **One goal line at the very top.** Render `goal` (the P371 next move) as a single large primary
+   button — the one thing to do now. Keep the current "YOUR NEXT MOVE" banner; it's already right.
+   If there's no goal (fully set up), skip it. Nothing else competes with it.
+2. **Collapse the "Getting started" wizard to ONE quiet line.** Don't show its five chips on the board.
+   A single thin row — "Getting started · 4/5 · Continue →" (progress + one link) — is enough; expand
+   its steps only if the user taps it. A fresh user still finds setup; they just aren't greeted by a
+   chip row.
+3. **Five big door CARDS, one per group** — in order: Overview, Find jobs, Your documents,
+   Apply & automate, Interview prep. Reuse the Simple-view card: icon + group `title` + the one-line
+   `subtitle`, and the whole card is the button — tapping it launches `primary.intent` + `primary.slots`
+   (opens that area). Use `primary.label` as the card's "Open →" verb (e.g. "See my matches →"). No
+   sub-chips, no per-card action rows, no counts. Large, generously spaced, heavy whitespace.
+4. **Spotlight the recommended door.** The group with `recommended: true` (matches `recommended_section`)
+   is the ring-highlighted card, sitting first after the goal — exactly as Simple view rings its
+   recommended card. Exactly one is recommended.
+5. **Depth is opt-in.** Each card may carry a quiet "More" affordance that expands that group's full
+   `chips` (the old detailed list). Collapsed by default; a fresh user never has to see it. Every chip
+   still launches via its own `{intent, slots}`, unchanged.
+6. **Drop the footer caption** ("Every chip here launches the real thing…") — with no chip wall there's
+   nothing to caption. The confirm-before-send guarantee still holds everywhere; it doesn't need a line
+   on this board.
+
+**Hard constraints (this is the whole point):**
+- The default view is: one goal button + a one-line setup row + five door cards. Nothing else.
+- No chip walls, no per-section action lists, no readout counts on the board itself.
+- Big tap targets, large type, heavy whitespace. Calm, not busy — match Simple view's density.
+- Still reachable the same way as P375 (typed/spoken "what can you do", the persistent affordance) and
+  from the Full-view entry point — this changes only how the board LOOKS, not how it's opened.
+
+### Acceptance
+- Opening the board shows at most: one goal button + a one-line setup row + five door cards. No wizard
+  chip row, no auto-expanded group, no sub-chips, no footer caption.
+- Tapping a door card opens that area (its `primary` action), e.g. "Find jobs" → matches.
+- The recommended card is ring-highlighted and sits first (after the goal).
+- "More" on a card reveals that group's full chip list; it is collapsed on load.
+- Nothing scrolls on a normal desktop/mobile viewport to see all five cards.
+- The cards read at the same calm density as the Simple-view (`/simple`) cards.

@@ -1243,21 +1243,33 @@ def is_destructive(verb: str) -> bool:
 #: the capability map (the full-view, collapsible "what can the assistant do?" board) and the
 #: setup wizard. Declarative and ordered: a fresh user reads top-to-bottom as a getting-started
 #: path, an experienced one as a menu. Sections absent from CAPABILITIES are skipped.
+#:
+#: ``primary`` is the ONE big "door" the minimal board renders for the group (P376): a single
+#: large tile that OPENS the area, so the default board is five plain doors (Google-homepage
+#: simple), not a wall of sub-chips. The full ``chips`` list stays for an optional "More" expand.
+#: Its ``slots`` default to ``{"section": <lead section>}``; override only when the landing needs
+#: more (e.g. the résumé editor). ``intent`` defaults to ``navigate``.
 CAPABILITY_GROUPS = [
     {"key": "home", "title": "Overview",
-     "subtitle": "Where you stand and the one thing to do next.", "sections": ["dashboard"]},
+     "subtitle": "Where you stand and the one thing to do next.", "sections": ["dashboard"],
+     "primary": {"label": "See where I stand", "slots": {"section": "dashboard"}}},
     {"key": "discover", "title": "Find jobs",
      "subtitle": "Pull roles in from your sources and see what actually fits.",
-     "sections": ["matches", "connect", "inbox"]},
+     "sections": ["matches", "connect", "inbox"],
+     "primary": {"label": "See my matches", "slots": {"section": "matches"}}},
     {"key": "documents", "title": "Your documents",
      "subtitle": "Shape your résumé and cover letters, and tailor them to a role.",
-     "sections": ["documents"]},
+     "sections": ["documents"],
+     "primary": {"label": "Open my résumé",
+                 "slots": {"section": "documents", "doc": "resume", "view": "editor"}}},
     {"key": "apply", "title": "Apply & automate",
      "subtitle": "Run a campaign and let it apply within rules you set — you approve every send.",
-     "sections": ["campaigns", "auto_apply"]},
+     "sections": ["campaigns", "auto_apply"],
+     "primary": {"label": "Set up a campaign", "slots": {"section": "campaigns"}}},
     {"key": "prepare", "title": "Interview prep",
      "subtitle": "Rehearse out loud and get feedback before the real thing.",
-     "sections": ["interview"]},
+     "sections": ["interview"],
+     "primary": {"label": "Practice an interview", "slots": {"section": "interview"}}},
 ]
 
 
@@ -1281,11 +1293,24 @@ def capability_map() -> dict[str, Any]:
                 })
         if not chips:
             continue
+        # The ONE big door the minimal board renders (P376): open the area. Slots default to
+        # the lead section; the group may override (e.g. the résumé editor). The full `chips`
+        # list stays for the optional "More" expand, so nothing is lost — just not shown first.
+        p = dict(g.get("primary") or {})
+        primary = {
+            "label": p.get("label", f"Open {g['title'].lower()}"),
+            "section": present[0],
+            "intent": p.get("intent", "navigate"),
+            "slots": dict(p.get("slots") or {"section": present[0]}),
+            "walkthrough": CAPABILITIES[present[0]].get("walkthrough"),
+        }
         groups.append({
             "key": g["key"], "title": g["title"], "subtitle": g["subtitle"],
             "sections": present,
             # The lead section's one-line purpose, for the group header.
             "purpose": CAPABILITIES[present[0]]["purpose"],
+            # The single large tile for the minimal board; `chips` is the full set behind "More".
+            "primary": primary,
             "chips": chips,
         })
     return {"version": VERSION, "groups": groups}
