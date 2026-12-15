@@ -10802,3 +10802,36 @@ do — and the same board doubles as the getting-started wizard.
 - With an active campaign that has matches waiting, the board spotlights **Apply & automate**
   (expanded, accented) and the goal banner says "add them to your campaign".
 - Every chip launches its capability via its `{intent, slots}`; nothing is a dead label.
+
+
+## P375 — "What can you do?" / "What are my options?" → open the capability board
+
+**Why:** users ask what the assistant can do in many ways. The backend now understands the whole
+family and returns a single intent; the FE just has to open the board (P374) when it sees it.
+
+**Routing (live, backend):** `POST /api/v1/assistant/interpret` with `{transcript, context}` returns
+`{intent, confidence, slots}`. The entire "what can you do / what are my options" family now resolves
+to **`intent: "read_options"`** (confidence `0.85`). Phrasings covered — typed or spoken:
+- "what can you do", "what can I do", "what do you do", "what can this app do"
+- "what are my options", "what are my choices", "what options do I have", "show me my options"
+- "show me what you can do", "tell me what you can do", "what can you help me with", "what can you offer"
+- "what else can I do", "what else can you do", "list your capabilities", "what features do you have"
+- bare "help", "options", "menu", "what now"
+
+**FE behavior on `read_options`:** open the capability board from P374 (`GET /assistant/capability-map`)
+— the full-view "What can you do?" board, scrolled to the recommended group. (In the compact assistant
+pane you may instead render the inline options menu; either way it's the same capability surface, and
+every chip still launches via its `{intent, slots}`.) Wire this for BOTH entry points: the typed/spoken
+assistant input, and the persistent "What can you do?" affordance.
+
+**Guards — do NOT treat these as the menu** (the backend already routes them elsewhere; don't special-case
+them in the FE):
+- "what should I do next" → `answer_question` (the next-step guidance, P371) — leads with the one move.
+- "help me <do a concrete thing>" (e.g. "help me tighten my experience") → that concrete action, not help.
+- "what can this match tell me", "what salary does this role pay" → their own answers, not the menu.
+
+### Acceptance
+- Typing or saying any phrasing in the family opens the capability board (or the inline options menu),
+  not a generic "I didn't catch that".
+- "what should I do next" still returns the single next move, NOT the board.
+- "help me tighten my experience" still routes to the résumé edit, NOT the board.
