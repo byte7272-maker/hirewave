@@ -11034,3 +11034,15 @@ using these lines:
   risk-not-guarantee caveat.
 - "The bully that works for you" appears as a confident, protective personality line (not aggressive),
   used sparingly.
+
+### Follow-up (verified live 2026-12-15 — these two remain)
+- **Favicon still the old Project Harbor mark.** P378 §1 landed for the header logo and the
+  `apple-touch-icon`, but the browser-tab favicon (`<link rel="icon">`) is still the old Project
+  Harbor anchor — an inline SVG filled coral `#C6613F`. **Replace that `rel="icon"` with the uploaded
+  jobully-mark** (same asset already used for the touch icon) so the tab shows the JB mark, not the
+  coral anchor. Acceptance: the `rel="icon"` href is the JB mark; no `#C6613F`/anchor SVG remains.
+- **Domain inconsistency — pin the canonical domain.** Copy currently splits: the footer advertises
+  **jobully.com**, while a device mockup shows **app.jobully.io/dashboard**. Decide ONE canonical
+  domain and make all copy agree (marketing domain + app subdomain). Note: earlier brand notes also
+  referenced **jobbully.com** (two-b) — confirm the correct spelling/TLD once and use it everywhere.
+  (Hosting still resolves on the Readdy URL regardless; this is displayed-copy only.)
