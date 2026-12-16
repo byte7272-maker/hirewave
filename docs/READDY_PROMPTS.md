@@ -10995,3 +10995,42 @@ approval; scores/flags show their reasons; "bully" tone stays protective, never 
   connected-search title and the top-bar box is scoped to filtering your own matches.
 - "Authority" is renamed "Protect"; capability doors carry pillar language.
 - Hero leads with the advocate/agent; the trust band is present and prominent.
+
+## P378 — Use the real logo + lead with Protect ("the bully that works for you")
+
+**Why:** two gaps after the P377 rebrand. (1) The site renders a **text "jb" placeholder**, not the
+actual logo — the real logo file was never uploaded. (2) The brand's sharpest differentiator —
+Jobully **protects** your search against fake/fraudulent postings — isn't said plainly, and the
+advocate personality ("the bully that works for you") isn't surfaced.
+
+**1. Upload and use the official logo (stop drawing it in text/CSS).**
+- Upload the provided files: **`jobully-mark.png`** (the square JB-network mark) and
+  **`jobully-logo-full.png`** (the full lockup). Use `jobully-mark-white.png` where the mark sits
+  on a light header and the native background clashes.
+- Replace the text/CSS **"jb"** badge everywhere with the uploaded **mark image**: nav/sidebar brand,
+  favicon, app icon, any avatar/splash. Pair the mark with the "jobully" wordmark in the header.
+- Favicon + touch icon = the JB mark. Do NOT render the monogram as styled letters anymore.
+
+**2. Lead with Protect — the anti-fraud differentiator (Jobully Protect, "Know Before You Apply").**
+Add this as a first-class theme (its own marketing section + reinforced on the Protect surface),
+using these lines:
+- **"Jobully protects your job search."** (section lead / value prop)
+- **"Protects against the fake and fraudulent job postings others miss."** (the sub-line — this is
+  the verification/risk differentiator; pair with the existing "verify every role before it reaches
+  you" copy and the Verified/risk indicators).
+- Keep it honest (guardrail): verification **reduces risk and flags warning signs** — never
+  "guarantees a job is legitimate" / "eliminates fraud." Show *why* a posting is flagged.
+
+**3. Surface the advocate personality — selectively.**
+- **"The bully that works for you."** Use as a confident personality line (hero kicker, a campaign
+  band, or the Protect section) — the advocate in your corner, NOT aggression. Tone stays protective
+  and supportive; never hostile toward employers, recruiters, or other platforms. (Brand L3:
+  "Put a Bully in Your Corner.") Use once or twice, not everywhere — it's seasoning, not the system.
+
+### Acceptance
+- The real **JB mark image** renders in the nav, favicon, and app icon — no text/CSS "jb" badge remains.
+- A **Protect** section leads with "Jobully protects your job search" + "Protects against the fake and
+  fraudulent job postings others miss," tied to the verification indicators, with an honest
+  risk-not-guarantee caveat.
+- "The bully that works for you" appears as a confident, protective personality line (not aggressive),
+  used sparingly.
