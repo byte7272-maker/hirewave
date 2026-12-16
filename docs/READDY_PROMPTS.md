@@ -11046,3 +11046,32 @@ using these lines:
   domain and make all copy agree (marketing domain + app subdomain). Note: earlier brand notes also
   referenced **jobbully.com** (two-b) — confirm the correct spelling/TLD once and use it everywhere.
   (Hosting still resolves on the Readdy URL regardless; this is displayed-copy only.)
+
+## P379 — Make the Assistant launcher stand out (it currently blends into the page)
+
+**Why:** the floating **"Assistant / Hold to talk"** launcher is the same color as the canvas.
+Measured live: the launcher surface background is `oklch(0.996 0.002 250)` and the page background is
+`oklch(0.996 0.002 250)` — **identical near-white** — with no meaningful shadow or border. Only the
+small teal icon reads; the launcher itself disappears. The assistant is Jobully's signature
+interaction, so it must be the most obvious call-to-action on the screen, not the least.
+
+**Fix — turn it into a true, high-contrast FAB:**
+- Fill the launcher with a **solid, saturated brand color** (the primary blue, or the signature teal
+  used for its icon) — **not white/near-white**. Icon + "Assistant / Hold to talk" label in white (or
+  near-white) at AA contrast on that fill.
+- Give it **real elevation**: a clear drop shadow (e.g. `0 8px 24px rgba(brand,.35)`) plus a subtle
+  outer ring/glow so it lifts off the canvas. Fully rounded pill/circle.
+- **Hover/press feedback:** slight scale-up + brighter shadow; a gentle pulse/glow at rest is fine to
+  draw the eye (keep it tasteful, respect `prefers-reduced-motion`).
+- The **expanded "Hold to talk" state** keeps the colored treatment (colored header or accent bar) —
+  not an all-white card.
+- Keep it fixed bottom-right above content, but **offset it so it doesn't collide with the toast
+  notifications** (right now the Assistant bubble and the notification stack sit on top of each other
+  in the bottom-right corner).
+- The outlined **"Ask the assistant"** button in the "What can you do?" banner is fine as-is (it has a
+  border) — this is specifically about the FLOATING launcher.
+
+### Acceptance
+- The floating Assistant launcher is unmistakable at a glance — solid brand fill, white icon/label,
+  clear shadow — and no longer shares the page's background color.
+- AA contrast on its icon/label; visible hover/press feedback; it does not overlap the notification toast.
