@@ -298,6 +298,9 @@ def create_app(
             "name": s.settings.public_brand,
             "tagline": s.settings.brand_tagline,
             "mission": s.settings.brand_mission,
+            # The vanity domain to advertise (jobully.com). Hosting may still be elsewhere —
+            # this is the displayed home, not necessarily where the app is served.
+            "site": s.settings.brand_site,
             "brand_mode": s.settings.brand_mode,
             "signup_mode": s.settings.signup_mode,
         }

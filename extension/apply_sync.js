@@ -1,8 +1,8 @@
-// Project Harbor Connect — résumé sync content script (v1.7.0).
+// Jobully Connect — résumé sync content script (v1.7.0).
 //
 // Runs on the job boards that keep a reusable *profile* résumé (LinkedIn, Indeed,
 // Glassdoor, ZipRecruiter, Dice, Monster). It is IDLE until the user clicks the
-// injected "Update résumé with Harbor" button, which appears only on a page that has
+// injected "Update résumé with Jobully" button, which appears only on a page that has
 // a résumé file input (the board's own upload control).
 //
 // On click it asks the background worker for the user's current résumé FILE (the one
@@ -209,7 +209,7 @@
     toast("Fetching your current résumé…", "muted");
     var resp = await send({ type: "harbor-sync-fetch", board: board });
     if (!resp || !resp.ok) {
-      return toast(resp && resp.error ? resp.error : "Open Project Harbor to link the extension, then try again.", "err");
+      return toast(resp && resp.error ? resp.error : "Open Jobully to link the extension, then try again.", "err");
     }
     var bytes;
     try { bytes = b64ToBytes(resp.b64 || ""); } catch (e) { bytes = null; }
@@ -258,7 +258,7 @@
     var b = document.createElement("button");
     b.id = BTN_ID;
     b.type = "button";
-    b.textContent = "Update résumé with Harbor";
+    b.textContent = "Update résumé with Jobully";
     b.setAttribute("style", "position:fixed;z-index:2147483647;right:16px;bottom:64px;padding:10px 14px;border:0;border-radius:999px;background:#2f6f4f;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.25)");
     b.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); doSync(); });
     document.body.appendChild(b);

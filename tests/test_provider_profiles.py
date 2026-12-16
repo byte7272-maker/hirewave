@@ -75,7 +75,7 @@ def test_api_provider_positioning_known_and_generic():
 
 def test_api_provider_positioning_uses_codename_in_stealth():
     # Served brand must respect stealth mode (codename), like /branding does.
-    state = AppState(settings=Settings(), exchanger=MockTokenExchanger())  # stealth default
+    state = AppState(settings=Settings(brand_mode="stealth"), exchanger=MockTokenExchanger())
     client = TestClient(create_app(state=state))
     client.post("/api/v1/auth/register", json={"email": "s@b.com", "password": "supersecret", "full_name": "S"})
     tok = client.post("/api/v1/auth/login", json={"email": "s@b.com", "password": "supersecret"}).json()["access_token"]

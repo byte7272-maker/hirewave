@@ -1,4 +1,4 @@
-# Mobile & cross-browser strategy — Project Harbor Connect
+# Mobile & cross-browser strategy — Jobully Connect
 
 One WebExtension codebase, three store targets, plus a mobile web path that needs no
 extension at all. This doc covers the platform reality, how to ship each target, and when
@@ -37,7 +37,7 @@ background style + adds a Firefox id for the AMO package.
 4. AMO review is usually fast; updates are the same upload flow.
 
 This is the **Android** answer: an Android user installs Firefox for Android, adds the
-add-on, and gets the same connect / pull / Fill-with-Harbor behavior as desktop.
+add-on, and gets the same connect / pull / Fill-with-Jobully behavior as desktop.
 
 ## Safari (iOS / iPadOS / macOS) — App Store
 
@@ -47,7 +47,7 @@ Windows/CI without a Mac. The extension files are already Safari-ready; the work
 
 1. On a Mac, from the unpacked `extension/` folder:
    ```
-   xcrun safari-web-extension-converter ./extension --app-name "Project Harbor Connect" --bundle-identifier app.hirewave.connect --macos --ios
+   xcrun safari-web-extension-converter ./extension --app-name "Jobully Connect" --bundle-identifier app.hirewave.connect --macos --ios
    ```
    This generates an Xcode project containing the same `manifest.json`, `content.js`,
    `apply.js`, `background.js`, `popup.*`, and `icons/` as a Safari Web Extension.
@@ -60,7 +60,7 @@ Windows/CI without a Mac. The extension files are already Safari-ready; the work
    Privacy questions — answer them consistently with `PRIVACY.md`.
 
 Notes: Safari throttles background pages harder than Chrome, so the on-user-action model
-(nothing runs until the user taps "Fill with Harbor") fits Safari well. The one-click token
+(nothing runs until the user taps "Fill with Jobully") fits Safari well. The one-click token
 link works the same (the app posts the session to the extension on its own origin).
 
 ## Mobile web app (no extension) — the default phone experience
@@ -75,7 +75,7 @@ see **P77** in `docs/READDY_PROMPTS.md`:
 ## Would a native app replace all of this?
 
 **How it would work.** A native iOS + Android app (e.g. React Native / Flutter, or two
-native shells) wraps the Project Harbor web experience and adds an **in-app browser
+native shells) wraps the Jobully web experience and adds an **in-app browser
 (WebView/SFSafariViewController/Custom Tabs)** for job sites. Because the app controls that
 in-app browser, it can inject the same field-map fill into the page the user opened — the
 **exact apply.js logic, but driven by the app instead of a browser extension.** The user

@@ -10921,3 +10921,77 @@ returns, for each of the five groups, a new **`primary`** object alongside the e
 - "More" on a card reveals that group's full chip list; it is collapsed on load.
 - Nothing scrolls on a normal desktop/mobile viewport to see all five cards.
 - The cards read at the same calm density as the Simple-view (`/simple`) cards.
+
+## P377 — Rebrand to Jobully + stop looking like a job board
+
+**Why:** the product still ships under the placeholder name **"Project Harbor"** with a warm
+cream/green/coral palette, and several surfaces read like a job-search engine. The real brand is
+**Jobully** — an *intelligent career advocate* that works **with** the sites you already use
+(connect → verify → delegate → advance). Jobully is **not a job board you query.** Full direction
+in `docs/JOBULLY_BRAND_REVIEW.md`; this prompt is the FE build list.
+
+**1. Rename everywhere: Project Harbor → Jobully.**
+- Page `<title>`, app sidebar brand, all body copy: "Project Harbor" → "Jobully".
+- Logo → the new **jobully** mark: lowercase navy **jobully** wordmark + the JB-monogram /
+  8-node network. JB monogram alone = favicon / app icon / small formats. Keep the network lockup
+  on marketing/splash. (No aggressive imagery — the "bully" is a protective advocate.)
+- "Project Harbor Connect" → **Jobully Connect** (extension name, install copy, privacy page).
+- **Backend is already public:** stealth mode is OFF (`brand_mode=public`), so `GET /api/v1/branding`
+  now returns `name: "Jobully"` + the Jobully tagline/mission, and the served extension/privacy
+  copy says Jobully. Prefer reading the name from `/branding` over hardcoding, so a future stealth
+  toggle still works. The backend also exposes `brand_site` = **jobully.com**.
+- **Advertise jobully.com, but don't move hosting yet.** Show **jobully.com** as the brand's home
+  (wordmark footer, "visit jobully.com", email/footer, store listing) — but the app and all links
+  keep resolving on the **current Readdy URL** for now. jobully.com is the *displayed* domain, not
+  (yet) where anything is served; don't point real navigation/auth/callbacks at it.
+
+**2. Palette → cool, trust-forward (sample exact values from the logo PNG):**
+- Primary (buttons/links/primary actions): **blue** (was forest green).
+- Headings / wordmark / chrome: **deep navy** (was near-black).
+- Accent / "connected" states: **teal** (RETIRE the coral/terracotta accent).
+- **Green becomes verification/success ONLY** — "Verified 96", accepted edits, trust indicators.
+  It must stop being the primary brand color.
+- Surfaces/background: **white + light-blue** (was warm cream).
+
+**3. De-job-board the labels (explicit).** Opportunities are *gathered, connected, verified* —
+never "searched for you from our listings." Change:
+- Capability-board group **"Find jobs"** → **"Your search, connected"** (subtitle: "Roles from
+  the sites you already use — each one checked before it reaches you."). The backend
+  capability-map still keys this group `discover`; it will serve the new title once updated — the
+  FE should render whatever `title`/`subtitle` the endpoint returns, not a hardcoded "Find jobs".
+- Top-bar search box placeholder "Search matches, companies, skills…" → **"Filter your matches…"**,
+  and visibly scope it to *your already-gathered, verified matches* (it filters what's yours; it
+  is NOT a job-board query bar). No bare "Search jobs"/"Find jobs" entry point anywhere.
+- Marketing hero: keep the slogan **"Where Job Seekers Beat the Odds."** but lead with the *agent/
+  advocate*, not "job search." Subhead: **"Your Job Search. Your Rules. Your Advantage."** +
+  "You set the goals. You set the rules. Jobully goes to work."
+- Feature head "Find and verify" → **"Verify before you apply"** (lead with verification).
+
+**4. Nav → the Jobully pillars.** Group the sidebar by the six product pillars and rename the
+opaque item: **"Authority" → "Protect"** (verification/risk). Pillars: Protect (verify) · Search
+(Matches/Connect/Inbox — the connected search) · Apply (Applications/Auto-apply/Automation/
+Campaigns) · Build (Documents/Evidence Vault) · Coach (Practice interviews) · Intelligence
+(insights/match reasons) · Goals (preferences/targets). Carry pillar language into the P376
+capability doors. (You need not print all pillar names in the rail — use them as groupings +
+door labels.)
+
+**5. Layer the messaging (don't overload one line).** L1 hero *Where Job Seekers Beat the Odds.*
+· L2 control copy *Your Job Search. Your Rules. Your Advantage.* · L4 how-it-works *You set the
+goals. You set the rules. Jobully goes to work.* · L5 per-section: Verify → *Know Before You
+Apply*, Apply → *Less Searching. More Advancing.*, Build → *Build a Stronger First Impression*,
+Coach → *Prepare to Compete*, Intelligence → *Know Your Strengths. Find Your Edge.*, Goals →
+*Your Next Move Starts Here.* Keep and **amplify** the existing "BUILT ON TRUST, NOT AUTOPILOT"
+band — it's the differentiator.
+
+**6. Claim guardrails (copy review):** no employment/"legitimate job" guarantees (verification
+*reduces risk*); "the sites you already use" = *supported* sites; automation always shows user
+approval; scores/flags show their reasons; "bully" tone stays protective, never aggressive.
+
+### Acceptance
+- No "Project Harbor" string or anchor logo remains anywhere (marketing + app + privacy page).
+- Primary actions are blue, headings navy, accents teal; green appears only on verified/success;
+  no coral; backgrounds white/light-blue.
+- No label, menu, or search box reads as "find/search jobs"; the capability group shows the new
+  connected-search title and the top-bar box is scoped to filtering your own matches.
+- "Authority" is renamed "Protect"; capability doors carry pillar language.
+- Hero leads with the advocate/agent; the trust band is present and prominent.

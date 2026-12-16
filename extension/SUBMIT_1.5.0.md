@@ -4,7 +4,7 @@
 (leadership, news, keywords) on the open web **using this browser**, only after the user
 turns it on and approves each search. This adds a **new OPTIONAL broad host permission**
 (`*://*/*`, requested on demand, not in the default install) and a **new data flow** (the
-readable text of approved public pages is sent to the user's Project Harbor account to
+readable text of approved public pages is sent to the user's Jobully account to
 summarize). Because permissions expanded, **expect a fresh review** — overwrite the fields
 below, don't just re-upload.
 
@@ -29,7 +29,7 @@ Connect a job board, pull jobs you view, research employers, fill applications w
 
 ### Single purpose — replace with
 ```
-Project Harbor Connect is the companion extension for the user's own Project Harbor account. On the user's action it (1) connects a job site the user is logged into by reading only that site's existing session cookies, (2) pulls job listings the user is viewing into their account, (3) fills an application form the user opens with the user's own saved details, and (4) when the user turns on Web research and approves a specific search, looks up an employer on the open web using the user's browser and sends the readable text of the public pages found to the user's account to summarize into job-search notes. It never reads passwords, never submits a form, and — for research — reads only public pages (requests made without the user's cookies), never logged-in or private data. Every function serves the single purpose of helping the user apply for jobs through their own Project Harbor account; data is transmitted only to that account over HTTPS.
+Jobully Connect is the companion extension for the user's own Jobully account. On the user's action it (1) connects a job site the user is logged into by reading only that site's existing session cookies, (2) pulls job listings the user is viewing into their account, (3) fills an application form the user opens with the user's own saved details, and (4) when the user turns on Web research and approves a specific search, looks up an employer on the open web using the user's browser and sends the readable text of the public pages found to the user's account to summarize into job-search notes. It never reads passwords, never submits a form, and — for research — reads only public pages (requests made without the user's cookies), never logged-in or private data. Every function serves the single purpose of helping the user apply for jobs through their own Jobully account; data is transmitted only to that account over HTTPS.
 ```
 
 ## Fields to UPDATE
@@ -51,7 +51,7 @@ optional-permission note must be folded in, not appended. **Replace the whole fi
 this combined version (909 chars — covers job sites, API/app origin, and the optional research
 permission as item 3; there is no separate field for the optional host):
 ```
-Two kinds of hosts, plus one optional. (1) Job-site hosts in host_permissions: only on the user's action, to read that site's session cookies when the user connects it, and to read an application form's field labels and fill the user's own details when the user clicks fill. No other page content; never passwords. (2) The Project Harbor API host and app origin: the API host receives sessions and form-field labels over HTTPS to map to the user's own account; the app origin lets a content script mark the extension installed and relay the user's requests. (3) An OPTIONAL broad host permission (*://*/*), NOT in the default install, requested only if the user turns on Web research: used only to fetch public pages the user approves, without the user's cookies (readable text only, never executed), sent to the user's own account over HTTPS to summarize. Each host is necessary; no other sites are accessed.
+Two kinds of hosts, plus one optional. (1) Job-site hosts in host_permissions: only on the user's action, to read that site's session cookies when the user connects it, and to read an application form's field labels and fill the user's own details when the user clicks fill. No other page content; never passwords. (2) The Jobully API host and app origin: the API host receives sessions and form-field labels over HTTPS to map to the user's own account; the app origin lets a content script mark the extension installed and relay the user's requests. (3) An OPTIONAL broad host permission (*://*/*), NOT in the default install, requested only if the user turns on Web research: used only to fetch public pages the user approves, without the user's cookies (readable text only, never executed), sent to the user's own account over HTTPS to summarize. Each host is necessary; no other sites are accessed.
 ```
 
 ### Data collection — CHECKBOXES only (nothing to type)

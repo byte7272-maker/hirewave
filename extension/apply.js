@@ -1,7 +1,7 @@
-// Project Harbor Connect — live-apply content script (v1.4.0).
+// Jobully Connect — live-apply content script (v1.4.0).
 //
 // Runs only on the declared job-site hosts (NOT linkedin.com — that stays manual).
-// It is IDLE until the user clicks "Fill with Harbor": then it reads the VISIBLE
+// It is IDLE until the user clicks "Fill with Jobully": then it reads the VISIBLE
 // application form's fields (labels/types only — never password/hidden/file inputs),
 // asks the backend to map them to the user's OWN profile, fills the live inputs, and
 // highlights them. It never reads a credential and never clicks Submit — the user
@@ -113,9 +113,9 @@
     if (!form) return toast("No application form found on this page.", "err");
     var items = collectFields(form);
     if (!items.length) return toast("No fillable fields found on this form.", "err");
-    toast("Asking Project Harbor to map your details…", "muted");
+    toast("Asking Jobully to map your details…", "muted");
     var resp = await send({ type: "harbor-field-map", fields: items.map(function (i) { return i.field; }) });
-    if (!resp || !resp.ok) return toast(resp && resp.error ? resp.error : "Open Project Harbor and paste your token in the extension (Advanced), then try again.", "err");
+    if (!resp || !resp.ok) return toast(resp && resp.error ? resp.error : "Open Jobully and paste your token in the extension (Advanced), then try again.", "err");
     var plan = resp.data || {};
     var byKey = {};
     (plan.mappings || []).forEach(function (m) { byKey[m.field] = m.value; });
@@ -136,7 +136,7 @@
     var b = document.createElement("button");
     b.id = BTN_ID;
     b.type = "button";
-    b.textContent = "Fill with Harbor";
+    b.textContent = "Fill with Jobully";
     b.setAttribute("style", "position:fixed;z-index:2147483647;right:16px;bottom:16px;padding:10px 14px;border:0;border-radius:999px;background:#2f6f4f;color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.25)");
     b.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); fill(); });
     document.body.appendChild(b);

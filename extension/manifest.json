@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Project Harbor Connect",
+  "name": "Jobully Connect",
   "version": "1.8.0",
   "description": "Connect a job board, pull jobs you view, fill in pay & benefits, research employers, keep your résumé current, fill applications.",
   "homepage_url": "https://hlrtlg.readdy.co",
@@ -32,7 +32,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Project Harbor Connect",
+    "default_title": "Jobully Connect",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

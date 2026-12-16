@@ -40,12 +40,16 @@ class Settings(BaseSettings):
     # --- Branding / stealth ------------------------------------------------
     # In stealth mode the app presents a neutral codename everywhere the public
     # brand would show (API title, /branding, docs) so the real name and site
-    # aren't revealed pre-launch. Flip JOBSEARCH_BRAND_MODE=public for production.
+    # aren't revealed pre-launch. Default is now PUBLIC — the Jobully brand is live.
+    # Set JOBSEARCH_BRAND_MODE=stealth to re-hide it behind the codename.
     brand_name: str = Field(default="Jobully", validation_alias="JOBSEARCH_BRAND_NAME")
     brand_codename: str = Field(default="Project Harbor", validation_alias="JOBSEARCH_BRAND_CODENAME")
     brand_mode: Literal["stealth", "public"] = Field(
-        default="stealth", validation_alias="JOBSEARCH_BRAND_MODE"
+        default="public", validation_alias="JOBSEARCH_BRAND_MODE"
     )
+    #: The brand's public home, advertised in copy. Hosting currently stays on the Readdy
+    #: URL; this is the vanity domain shown to users, not necessarily where the app is served.
+    brand_site: str = Field(default="jobully.com", validation_alias="JOBSEARCH_BRAND_SITE")
     #: Official tagline + mission (one source of truth for FE + assistant copy). The mission
     #: carries a ``{brand}`` placeholder so it renders the codename in stealth and the real
     #: name in public — see ``brand_mission`` property. Update these to change the voice.

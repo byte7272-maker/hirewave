@@ -1,14 +1,14 @@
-// Project Harbor Connect — background service worker.
+// Jobully Connect — background service worker.
 //
-// Code-free connect: the Project Harbor web app sends one message (relayed by our
+// Code-free connect: the Jobully web app sends one message (relayed by our
 // content script, which runs only on the app origin) with the provider + the
 // user's own short-lived access token. We read that job site's session cookies
-// and post them to Project Harbor authenticated as the user — so the user NEVER
+// and post them to Jobully authenticated as the user — so the user NEVER
 // copies a pairing code.
 //
 // The password is never read (cookies only). The token is the user's own session,
 // used once for this call and not stored. Messages arrive only via the content
-// script, which is injected only on the Project Harbor app origin.
+// script, which is injected only on the Jobully app origin.
 
 const API_DEFAULT = "https://hirewave-production-3db3.up.railway.app";
 
@@ -177,7 +177,7 @@ async function researchFetch(rawUrl) {
 async function mintAccess(apiBase) {
   const store = await chrome.storage.local.get(["refreshToken", "apiBase"]);
   const base = (store.apiBase || apiBase || API_DEFAULT).replace(/\/+$/, "");
-  if (!store.refreshToken) return { error: "not linked — open Project Harbor to link the extension" };
+  if (!store.refreshToken) return { error: "not linked — open Jobully to link the extension" };
   const tr = await fetch(base + "/api/v1/auth/refresh", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh_token: store.refreshToken }),
@@ -395,7 +395,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
 
       // One-click link: the app (on its own origin) hands the extension the user's own
-      // Project Harbor refresh token so pull/fill work with NO copy-paste. The user never
+      // Jobully refresh token so pull/fill work with NO copy-paste. The user never
       // sees or handles a token. Stored locally only; used to mint short-lived access
       // tokens for the user's own account.
       if (msg.type === "harbor-session") {
@@ -414,7 +414,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const store = await chrome.storage.local.get(["refreshToken", "apiBase"]);
         const apiBase = (store.apiBase || API_DEFAULT).replace(/\/+$/, "");
         if (!store.refreshToken) {
-          return sendResponse({ ok: false, error: "Open Project Harbor and paste your token in the extension (Advanced) first." });
+          return sendResponse({ ok: false, error: "Open Jobully and paste your token in the extension (Advanced) first." });
         }
         const tr = await fetch(apiBase + "/api/v1/auth/refresh", {
           method: "POST", headers: { "Content-Type": "application/json" },

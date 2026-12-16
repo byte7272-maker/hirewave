@@ -635,7 +635,7 @@ FLOWS: dict[str, dict[str, Any]] = {
                      "and grab full job descriptions. I'll walk you through it — it's quick.",
             "why": "Web research lets me check live sources for you; without it I can only use what's "
                    "already in the app.",
-            "install": "First, Project Harbor Connect. I'll open the install page — add it, then come "
+            "install": "First, Jobully Connect. I'll open the install page — add it, then come "
                        "back and I'll take it from there.",
             "permission": "Now the one thing only you can do: tick the permission box I'm pointing at "
                           "to let it read pages for research. I'll highlight exactly where.",
@@ -787,7 +787,7 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
             _action("Research this company", "research", ["company"], "research_company", {"company": ""}),
             _action("Apply to this job", "apply", ["job"], "start_playbook", {"playbook": "apply_job"}),
             _action("Save this one", "save", ["job"], "save"),
-            _action("Find jobs like…", "search", ["jobs"], "search_jobs"),
+            _action("More roles like this", "search", ["jobs"], "search_jobs"),
         ],
         "controls": [
             {"label": "Top match card", "does": "Open the #1 match to see the why and the gaps."},
@@ -1253,8 +1253,8 @@ CAPABILITY_GROUPS = [
     {"key": "home", "title": "Overview",
      "subtitle": "Where you stand and the one thing to do next.", "sections": ["dashboard"],
      "primary": {"label": "See where I stand", "slots": {"section": "dashboard"}}},
-    {"key": "discover", "title": "Find jobs",
-     "subtitle": "Pull roles in from your sources and see what actually fits.",
+    {"key": "discover", "title": "Your search, connected",
+     "subtitle": "Roles from the sites you already use — each one checked before it reaches you.",
      "sections": ["matches", "connect", "inbox"],
      "primary": {"label": "See my matches", "slots": {"section": "matches"}}},
     {"key": "documents", "title": "Your documents",

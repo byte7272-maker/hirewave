@@ -20,7 +20,7 @@
   </style>
 </head>
 <body>
-  <h1>Project Harbor Connect</h1>
+  <h1>Jobully Connect</h1>
   <p class="sub">Two quick steps make this work on its own across your job sites.</p>
 
   <div id="setup" style="border:1px solid #e3e3e3;border-radius:8px;padding:10px 12px;margin:0 0 14px">
@@ -36,7 +36,7 @@
       <input type="checkbox" id="autoSaveChk" style="width:auto;margin:2px 0 0" />
       <span>When updating my résumé on a site, click <b>Save</b> for me (a short countdown lets you cancel each time). Off by default; only for résumé updates — never job applications.</span>
     </label>
-    <p class="note" style="margin-top:8px">Enable lets the assistant act on the job sites you use. Link connects it to your Project Harbor account (opens the app — no password, no code).</p>
+    <p class="note" style="margin-top:8px">Enable lets the assistant act on the job sites you use. Link connects it to your Jobully account (opens the app — no password, no code).</p>
   </div>
 
   <hr style="margin:4px 0 16px;border:0;border-top:1px solid #ddd" />
@@ -54,7 +54,7 @@
     <option value="dice">Dice</option>
   </select>
 
-  <label for="code">Pairing code (from Project Harbor's Connect dialog)</label>
+  <label for="code">Pairing code (from Jobully's Connect dialog)</label>
   <input id="code" type="text" placeholder="paste the code" autocomplete="off" />
 
   <label for="label">Label (optional)</label>
@@ -64,7 +64,7 @@
   <div id="status" class="status muted"></div>
 
   <hr style="margin:16px 0;border:0;border-top:1px solid #ddd" />
-  <h1>Pull jobs into Project Harbor</h1>
+  <h1>Pull jobs into Jobully</h1>
   <p class="sub">On any supported job board, pull the listings on the page into your matches. Works the same across LinkedIn, Indeed, Glassdoor, ZipRecruiter, Dice.</p>
   <button id="pull">Pull jobs from this page</button>
   <div id="pullStatus" class="status muted"></div>
@@ -77,11 +77,11 @@
 
   <details>
     <summary>Advanced</summary>
-    <label for="apiBase">Project Harbor API base URL</label>
+    <label for="apiBase">Jobully API base URL</label>
     <input id="apiBase" type="text" autocomplete="off" />
-    <label for="refreshToken">Project Harbor refresh token (for pulling jobs)</label>
-    <input id="refreshToken" type="password" placeholder="paste hw_refresh from Project Harbor" autocomplete="off" />
-    <p class="note">One-time: on Project Harbor, open DevTools console and run <code>localStorage.hw_refresh</code>, paste it here. Used only to mint a short-lived access token when you pull jobs.</p>
+    <label for="refreshToken">Jobully refresh token (for pulling jobs)</label>
+    <input id="refreshToken" type="password" placeholder="paste hw_refresh from Jobully" autocomplete="off" />
+    <p class="note">One-time: on Jobully, open DevTools console and run <code>localStorage.hw_refresh</code>, paste it here. Used only to mint a short-lived access token when you pull jobs.</p>
   </details>
 
   <p class="note">Make sure you're logged into the site in this browser first.</p>

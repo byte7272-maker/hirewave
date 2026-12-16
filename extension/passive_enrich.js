@@ -1,4 +1,4 @@
-// Project Harbor Connect — passive enrichment content script.
+// Jobully Connect — passive enrichment content script.
 //
 // When the user opens a job DETAIL page on a board they use, this hands the page's
 // own HTML to the background worker once. The background matches it (by title) to one

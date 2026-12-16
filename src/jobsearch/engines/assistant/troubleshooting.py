@@ -87,8 +87,8 @@ TROUBLESHOOTING: dict[str, dict] = {
     # --- extension / sync ----------------------------------------------------------
     "not_linked": {
         "ack": "The extension isn't linked to your account yet.",
-        "cause": "Project Harbor Connect hasn't received your account token.",
-        "fix": "Open Project Harbor (or use the extension popup's Link button) to link it.",
+        "cause": "Jobully Connect hasn't received your account token.",
+        "fix": "Open Jobully (or use the extension popup's Link button) to link it.",
         "retry": False, "ask_again": False,
     },
     "no_site_access": {
@@ -126,7 +126,7 @@ TROUBLESHOOTING: dict[str, dict] = {
         "ack": "I didn't get any pages back to read.",
         "cause": "The web search returned no page text — the research step didn't run or the "
                  "browser extension isn't active.",
-        "fix": "Run the search first (and make sure Project Harbor Connect is enabled with Web "
+        "fix": "Run the search first (and make sure Jobully Connect is enabled with Web "
                "research on), then I'll propose an update from what the pages say.",
         "retry": True, "ask_again": False,
     },

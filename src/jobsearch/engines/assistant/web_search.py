@@ -66,7 +66,7 @@ Fetcher = Callable[[str, float], "tuple[int, str]"]
 
 
 def _default_fetch(url: str, timeout: float) -> "tuple[int, str]":  # pragma: no cover - network
-    req = urllib.request.Request(url, headers={"User-Agent": "ProjectHarborResearch/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "JobullyResearch/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.getcode(), resp.read().decode("utf-8", "replace")
@@ -154,7 +154,7 @@ def _brave_default_fetch(key: str) -> Fetcher:
         req = urllib.request.Request(url, headers={
             "Accept": "application/json",
             "X-Subscription-Token": key,
-            "User-Agent": "ProjectHarborResearch/1.0",
+            "User-Agent": "JobullyResearch/1.0",
         })
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:

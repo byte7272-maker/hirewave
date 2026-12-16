@@ -45,13 +45,13 @@ FUNCTIONS: list[dict] = [
     {"key": "bullet_workbench", "topic": "documents", "title": "Sharpen a bullet",
      "blurb": "Point me at a single bullet and I read it, then suggest real improvements to that line — a stronger rewording, a cleaner rephrase, or a work highlight folded in — as an editable draft you approve before it changes."},
     {"key": "refresh_metric", "topic": "documents", "title": "Refresh dated numbers from the web",
-     "blurb": "When a bullet's figures are tied to a past year (e.g. '+4.9% FY2024'), I look up the current numbers on the web, explain what I found and why, and propose an updated line for you to accept, edit, or reject. Needs the Project Harbor Connect extension for the web lookup."},
+     "blurb": "When a bullet's figures are tied to a past year (e.g. '+4.9% FY2024'), I look up the current numbers on the web, explain what I found and why, and propose an updated line for you to accept, edit, or reject. Needs the Jobully Connect extension for the web lookup."},
     {"key": "summary_health", "topic": "documents", "title": "Keep your summary fresh",
      "blurb": "I actually read your summary — tell you what it claims, list the weaknesses I find (no role, vague, no number, missing your top skills) each with a fix, and propose a rewrite from your own résumé. I flag it to refresh after a big change so it never goes stale."},
     {"key": "versions", "topic": "documents", "title": "Keep résumé versions",
      "blurb": "I save tailored variants you can switch between, so you reuse the right one per job."},
     {"key": "sync", "topic": "sync", "title": "Keep your résumé current across job sites",
-     "blurb": "I put your latest résumé onto the job sites you use — or hand you the file and steps — and track which site has which version. Needs the Project Harbor Connect browser extension, enabled on your job sites and linked to your account."},
+     "blurb": "I put your latest résumé onto the job sites you use — or hand you the file and steps — and track which site has which version. Needs the Jobully Connect browser extension, enabled on your job sites and linked to your account."},
     {"key": "apply", "topic": "applications", "title": "Fill applications",
      "blurb": "On an application page I fill your own saved details for you to review and submit — never your password, and I never submit for you."},
     {"key": "track", "topic": "applications", "title": "Track applications",
@@ -108,12 +108,12 @@ HOW_TO: dict[str, dict] = {
     "sync_resume": {
         "title": "Put your résumé on a job site",
         "requirements": [
-            "Install the Project Harbor Connect browser extension.",
+            "Install the Jobully Connect browser extension.",
             "Enable it on your job sites (grant site access, 'On all sites').",
-            "Link it to your Project Harbor account (open the app, or use the extension's Link button).",
+            "Link it to your Jobully account (open the app, or use the extension's Link button).",
         ],
         "steps": [
-            "On the site's résumé page, click 'Update résumé with Harbor'.",
+            "On the site's résumé page, click 'Update résumé with Jobully'.",
             "I place your current résumé into the site's upload field — review it.",
             "Click the site's own Save. (If the site won't accept it directly, I download it with upload steps.)",
             "Your résumé's visibility on the site stays as you set it — this never makes it public or searchable.",
@@ -123,7 +123,7 @@ HOW_TO: dict[str, dict] = {
     "refresh_metric": {
         "title": "Refresh a dated number from the web",
         "requirements": [
-            "Install the Project Harbor Connect browser extension and enable Web research.",
+            "Install the Jobully Connect browser extension and enable Web research.",
         ],
         "steps": [
             "Open the bullet with the old figure (I flag ones tied to a past year, like 'FY2024').",

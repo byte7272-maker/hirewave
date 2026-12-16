@@ -16,7 +16,7 @@ tab** — removing the need for server-side Playwright, stored cookies, proxies,
 
 1. The user opens a matched job's **application page** themselves (from the app's match /
    activity list, or directly). The app never navigates there automatically.
-2. On a job-site page, the extension shows an unobtrusive **"Fill with Harbor"** affordance
+2. On a job-site page, the extension shows an unobtrusive **"Fill with Jobully"** affordance
    (popup action or an injected button). Nothing happens until the user clicks it.
 3. On click, the content script reads the **visible form fields** (label, name, type,
    options, required) — *not* the whole page, never credentials — and sends them to the
@@ -56,7 +56,7 @@ Bump `version` to `1.4.1`. No new permission *strings* are required (`scripting`
 
 ## `apply.js` (new content script) — responsibilities
 
-- **Idle by default.** Inject only the "Fill with Harbor" button; read/fill nothing until clicked.
+- **Idle by default.** Inject only the "Fill with Jobully" button; read/fill nothing until clicked.
 - **Read fields** (on click): walk the focused `<form>` (or the visible form), collecting
   `{ name, label, type, options, required }` per input/select/textarea. Resolve the label from
   `<label for>`, `aria-label`, placeholder, or nearest preceding text. **Skip** `type=password`

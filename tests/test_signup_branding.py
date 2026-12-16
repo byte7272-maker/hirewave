@@ -15,8 +15,15 @@ def _client(**settings) -> TestClient:
 
 
 # --- branding ---------------------------------------------------------------
+def test_branding_reveals_jobully_by_default():
+    c = _client()  # default is now PUBLIC — the Jobully brand is live
+    b = c.get("/api/v1/branding").json()
+    assert b["name"] == "Jobully" and b["brand_mode"] == "public"
+    assert b["site"] == "jobully.com"  # vanity domain advertised to users
+
+
 def test_branding_hides_real_name_in_stealth():
-    c = _client()  # default = stealth
+    c = _client(brand_mode="stealth")  # stealth is still a supported mode
     b = c.get("/api/v1/branding").json()
     assert b["name"] == "Project Harbor" and b["brand_mode"] == "stealth"
     assert b["name"] != "Hirewave"
@@ -31,7 +38,7 @@ def test_branding_reveals_real_name_in_public():
 
 def test_branding_carries_tagline_and_mission_name_templated():
     # Stealth: mission must render the codename, never the real brand name.
-    b = _client(brand_name="Jobully").get("/api/v1/branding").json()
+    b = _client(brand_name="Jobully", brand_mode="stealth").get("/api/v1/branding").json()
     assert b["tagline"] == "Where Job Seekers Beat the Odds."
     assert "Project Harbor works with the sites you already use" in b["mission"]
     assert "Jobully" not in b["mission"]
@@ -45,7 +52,7 @@ def test_emails_and_reminders_use_codename_in_stealth():
     from jobsearch.api.state import AppState
     from jobsearch.models import User
 
-    st = AppState(settings=Settings(), exchanger=MockTokenExchanger())  # stealth default
+    st = AppState(settings=Settings(brand_mode="stealth"), exchanger=MockTokenExchanger())
     u = st.users.add(User(email="inv@x.com", full_name="Sam"))
     st.social.invite_by_email(u.id, "friend@x.com")
     subj = st.social.email_sender.sent[-1]["subject"]

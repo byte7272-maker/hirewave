@@ -1,4 +1,4 @@
-# Project Harbor Connect — Store Submission Kit
+# Jobully Connect — Store Submission Kit
 
 Copy-paste content for the Chrome Web Store and Microsoft Edge Add-ons listing +
 review forms. Both stores ask for the same substance (listing copy, a single-
@@ -8,7 +8,7 @@ purpose statement, per-permission justifications, and data-use disclosures).
 
 ## Listing basics
 
-- **Name:** Project Harbor Connect
+- **Name:** Jobully Connect
 - **Summary (<=132 chars):** Connect a job board you use, pull the jobs you view, and fill applications with your saved details — you approve and submit. _(130 chars)_
 - **Category:** Productivity
 - **Language:** English
@@ -25,17 +25,17 @@ which reviewers expect and which does not count as description keywords. This co
 frames the extension as a helper that works alongside the job boards you already
 use, not an alternative to them.)_
 
-> Project Harbor Connect is the companion browser extension for Project Harbor, your
+> Jobully Connect is the companion browser extension for Jobully, your
 > AI application assistant.
 >
 > Keep the job boards you already use. The extension helps in three ways — always on
 > your action, always with you in control:
 > - Connect a site you're signed in to: it reads only that site's existing session
->   (its cookies) and hands it to your Project Harbor account over a secure connection.
-> - Pull the jobs you're viewing into Project Harbor, so the assistant can match and
+>   (its cookies) and hands it to your Jobully account over a secure connection.
+> - Pull the jobs you're viewing into Jobully, so the assistant can match and
 >   tailor your resume to them.
 > - Fill an application form with your own saved details when you click "Fill with
->   Harbor": it reads the form's field labels, fills your information, and highlights it
+>   Jobully": it reads the form's field labels, fills your information, and highlights it
 >   for you to review. It never fills passwords or eligibility questions, and it never
 >   submits — you do.
 >
@@ -48,31 +48,31 @@ use, not an alternative to them.)_
 > - Private by design: your session and your own details only, never your password; it
 >   acts only when you ask, and you can disconnect any site at any time.
 >
-> You'll need a Project Harbor account to use this extension.
+> You'll need a Jobully account to use this extension.
 
 ## How it works
 
-1. In Project Harbor, open **Connect a site** and choose a job site (or paste your
-   Project Harbor token in the extension popup's Advanced section to enable pull/fill).
+1. In Jobully, open **Connect a site** and choose a job site (or paste your
+   Jobully token in the extension popup's Advanced section to enable pull/fill).
 2. Make sure you're logged into that site in this browser.
 3. **Connect:** the extension attaches your existing session automatically — no code to
    copy.
 4. **Pull:** on a board's job list, open the popup and pull the jobs you're viewing.
-5. **Fill:** on an application page, click the **Fill with Harbor** button — it fills your
+5. **Fill:** on an application page, click the **Fill with Jobully** button — it fills your
    saved details and highlights them; you review and submit.
 
 ## Single-purpose statement (required)
 
 _(Paste verbatim into the dashboard's "Single purpose description" field.)_
 
-> Project Harbor Connect is the companion extension for the user's own Project Harbor
+> Jobully Connect is the companion extension for the user's own Jobully
 > account. On the user's action it (1) connects a job site the user is logged into by
 > reading only that site's existing session cookies, (2) pulls job listings the user is
-> viewing into their Project Harbor account, and (3) fills an application form the user
+> viewing into their Jobully account, and (3) fills an application form the user
 > opens with the user's own saved profile details. It reads an application form's field
 > labels only on the user's click, never reads passwords, and never submits a form — the
 > user reviews and submits. Every function serves the single purpose of helping the user
-> apply for jobs through their own Project Harbor account; data is transmitted only to
+> apply for jobs through their own Jobully account; data is transmitted only to
 > that account over HTTPS, and passwords are never read.
 
 ## Permission justifications (required -- one per permission)
@@ -81,7 +81,7 @@ _(Paste each into the matching dashboard field.)_
 
 - **cookies** -- The extension reads the session cookies of the specific job site the
   user chooses to connect so the authenticated session can be sent to the user's own
-  Project Harbor account. This is the core and only function; without the cookies
+  Jobully account. This is the core and only function; without the cookies
   permission the extension cannot capture the session and connect the site. Cookies
   are read only in direct response to the user's action, only for the single site they
   select, and are sent over HTTPS to the user's account. Passwords are never read.
@@ -97,15 +97,15 @@ _(Paste each into the matching dashboard field.)_
   It runs only on the job-site hosts declared in the manifest, reads no other page content,
   and never reads password fields.
 - **storage** -- The storage permission persists local settings in the user's own browser
-  (chrome.storage.local): the Project Harbor API base URL, and — if the user uses the
-  pull-jobs or fill-form features — the Project Harbor token the user pastes, used to mint
+  (chrome.storage.local): the Jobully API base URL, and — if the user uses the
+  pull-jobs or fill-form features — the Jobully token the user pastes, used to mint
   short-lived access tokens for their own account. Nothing is synced or shared; it saves
   the user from re-entering these.
 - **host permission** -- Two kinds of hosts are requested. (1) The job-site hosts declared
   in the manifest's host_permissions — used, only on the user's action, to read that site's
   session cookies when the user connects it, and to read an application form's field labels
   and fill the user's own details when the user clicks to fill. The extension reads no other
-  page content and never reads passwords. (2) The Project Harbor API host and app origin —
+  page content and never reads passwords. (2) The Jobully API host and app origin —
   the API host is where sessions and form-field labels are sent over HTTPS to map to the
   user's own account; the app origin is where a content script marks that the extension is
   installed and relays the user's requests. Each host is necessary; no other sites are
@@ -119,7 +119,7 @@ Answer the store forms as follows:
   cookies of a job site the user explicitly connects (no passwords); and (b) **Website
   content** — the labels/types of an application form the user chooses to fill, and the job
   listings the user chooses to pull. Both are read only on the user's action and sent only
-  to the user's own Project Harbor account over HTTPS.
+  to the user's own Jobully account over HTTPS.
 - **Is data sold to third parties?** No.
 - **Is data used or transferred for purposes unrelated to the item's single
   purpose?** No. Form-field labels are used solely to map the user's own saved details onto
@@ -171,7 +171,7 @@ registration if you've never published.
 > Summary, Description, Single purpose, and the `tabs`/`scripting`/`storage`/host justifications;
 > **tick "Personally identifiable information"** in data collection. Expect a fresh review.
 
-> **v1.4.1 note:** this version adds the pull-jobs and **Fill with Harbor** behaviors, which
+> **v1.4.1 note:** this version adds the pull-jobs and **Fill with Jobully** behaviors, which
 > read page content on the job-site hosts. That is a new data use, so on upload you MUST
 > overwrite the **Single purpose**, the **host permission** justification, add a **scripting**
 > justification, and update the **data-collection** answer to include *Website content* — then

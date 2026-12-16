@@ -1,5 +1,5 @@
-// Project Harbor Connect — reads the current job-site session (cookies) and hands it
-// to Project Harbor against the pairing code. The password is never read or sent;
+// Jobully Connect — reads the current job-site session (cookies) and hands it
+// to Jobully against the pairing code. The password is never read or sent;
 // extensions read cookies via chrome.cookies, which the site set after *you*
 // logged in on the provider's own page.
 
@@ -81,7 +81,7 @@ async function connect() {
   const label = $("label").value.trim();
   const apiBase = ($("apiBase").value.trim() || API_DEFAULT).replace(/\/+$/, "");
 
-  if (!code) return setStatus("Enter the pairing code from Project Harbor.", "err");
+  if (!code) return setStatus("Enter the pairing code from Jobully.", "err");
 
   btn.disabled = true;
   setStatus("Reading your " + provider + " session…", "muted");
@@ -92,7 +92,7 @@ async function connect() {
       btn.disabled = false;
       return;
     }
-    setStatus(`Sending ${count} cookies to Project Harbor…`, "muted");
+    setStatus(`Sending ${count} cookies to Jobully…`, "muted");
     await chrome.storage.local.set({ apiBase });
     const res = await fetch(apiBase + "/api/v1/auto-apply/sessions/connect", {
       method: "POST",
@@ -101,7 +101,7 @@ async function connect() {
     });
     if (res.ok) {
       const data = await res.json();
-      setStatus(`✓ ${provider} connected (${data.status}). Return to Project Harbor.`, "ok");
+      setStatus(`✓ ${provider} connected (${data.status}). Return to Jobully.`, "ok");
     } else {
       let detail = "";
       try { detail = (await res.json()).detail || ""; } catch (_) { detail = await res.text(); }
@@ -223,7 +223,7 @@ async function pullJobs() {
   const apiBase = ($("apiBase").value.trim() || API_DEFAULT).replace(/\/+$/, "");
   let refresh = $("refreshToken").value.trim();
   if (!refresh) refresh = (await chrome.storage.local.get("refreshToken")).refreshToken || "";
-  if (!refresh) return setPullStatus("Paste your Project Harbor refresh token in Advanced first.", "err");
+  if (!refresh) return setPullStatus("Paste your Jobully refresh token in Advanced first.", "err");
   await chrome.storage.local.set({ apiBase, refreshToken: refresh });
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -244,7 +244,7 @@ async function pullJobs() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refresh }),
     });
-    if (!tr.ok) { setPullStatus("Sign-in expired — re-paste your refresh token from Project Harbor.", "err"); btn.disabled = false; return; }
+    if (!tr.ok) { setPullStatus("Sign-in expired — re-paste your refresh token from Jobully.", "err"); btn.disabled = false; return; }
     const td = await tr.json();
     if (td.refresh_token) await chrome.storage.local.set({ refreshToken: td.refresh_token });
     const ing = await fetch(apiBase + "/api/v1/jobs/ingest-external", {
@@ -286,7 +286,7 @@ async function refreshSetupUI() {
   aL.textContent = granted ? "✓ Enabled on your job sites" : "Enable on your job sites";
   aL.className = granted ? "ok" : "muted";
   aB.style.display = granted ? "none" : "";
-  lL.textContent = linked ? "✓ Linked to Project Harbor" : "Not linked yet";
+  lL.textContent = linked ? "✓ Linked to Jobully" : "Not linked yet";
   lL.className = linked ? "ok" : "muted";
   lB.textContent = linked ? "Re-link" : "Link";
 }
@@ -303,11 +303,11 @@ async function enableAccess() {
   await refreshResearchUI();
 }
 
-// Open Project Harbor so the app links the extension (it pushes the session token to
+// Open Jobully so the app links the extension (it pushes the session token to
 // the background worker). We can't link from here without the app — this is the handoff.
 async function openAppToLink() {
   try { await chrome.tabs.create({ url: APP_URL + "/dashboard" }); } catch (_) {}
-  $("linkLabel").textContent = "Opened Project Harbor — sign in to finish linking";
+  $("linkLabel").textContent = "Opened Jobully — sign in to finish linking";
   $("linkLabel").className = "muted";
 }
 
