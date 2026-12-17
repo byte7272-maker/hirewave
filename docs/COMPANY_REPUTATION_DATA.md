@@ -1,0 +1,126 @@
+# Company reputation & legitimacy — public data sources
+
+**Goal:** (1) rate companies as *good places to work* for matches, and (2) strengthen the
+*bad-posting / fraud-protection* features. These two goals look similar but sit on **very
+different data**, so the recommendation treats them separately.
+
+> Grounding: we already have a **Trust/verification engine** (`engines/matching/scoring.py`
+> — flags like `young_domain`, `unverified_company`, `implausible_salary`, `cross_posting`,
+> `urgency_language`, `excessive_promises`, `contact_off_platform`) and a **Company
+> Intelligence cache (A5, `state.companies`)**. Everything below plugs into those — we are
+> *enriching* existing objects, not starting from zero.
+
+---
+
+## TL;DR recommendation
+
+1. **Build the fraud/legitimacy layer first.** The cleanest, cheapest, most defensible data
+   is the *legitimacy* data — and most of it is **free, official, and API-accessible**
+   (SEC EDGAR, GLEIF LEI, DOL/OSHA, domain/WHOIS). It upgrades our current *heuristic*
+   trust flags (e.g. `unverified_company`) into **registry-checked facts**, and it's the
+   highest-ROI work. Jobully Protect is the differentiator — this is where to invest.
+2. **For "good place to work," lead with the free positive signals** (Great Place to Work
+   certification, Fortune lists, Google rating) as a **confidence-weighted, honestly-labeled
+   badge** — the same "score + how much we could check" pattern as Trust. Do **not** build the
+   core on Glassdoor/Indeed data.
+3. **Real Glassdoor-grade culture ratings are gated.** Glassdoor's public API closed in 2021,
+   it's partner/enterprise-only, and it **legally merged into Indeed on 1 Jul 2026**. The only
+   legitimate way to get that depth is a **paid/licensed feed** — treat it as an optional
+   Phase 3 add-on, never scraping (we're a commercial product; scraping these sites breaches
+   their ToS).
+4. **One shared object:** a **Company Reputation profile** in the A5 cache, assembled from
+   these sources, feeding both the match "employer" badge *and* new verification signals.
+
+---
+
+## A. "Good place to work" — employee-sentiment sources (mostly gated)
+
+| Source | Access reality | Use for us |
+|---|---|---|
+| **Glassdoor** | Public API **closed since 2021**; partner/enterprise sales-led only; **merged into Indeed 1 Jul 2026**. No free/self-serve API. | Culture/pay ratings — only via **paid partnership**. |
+| **Indeed** | No official public *reviews* API; now owns Glassdoor. | Same — licensed only. |
+| **Comparably / Kununu (EU) / Blind / Vault / Fairygodboss / Seek (AU) / Joberty** | No open/free API found; some have partner programs. | Niche depth; licensing case-by-case. |
+| **Levels.fyi** | Known for **verified pay** (tech-first); no open API. | Pay benchmarking (licensed). |
+| **Great Place to Work** | **Public** certified-company directory (name + certification date) + **Fortune Best Workplaces** lists. No bulk export/API, but the lists are public. | **Free positive signal** — "GPTW-certified" badge; scrape/ingest the public list. |
+| **Google Places / Maps** | **Official API.** `Place Details` returns overall `rating` + up to ~5 reviews per place (sortable). Legit, keyed, quota'd. | **Free-ish** consumer-sentiment *proxy* (location-based, not employer-culture; low review count) — a light supplementary signal. |
+| **Third-party scrapers** (Apify, Bright Data) | Sell Glassdoor/Indeed/Comparably review data; **ToS/legal risk**. Bright Data lists a small free tier; Apify is pay-per-use. | ❌ Not a foundation for a commercial product. |
+
+**Takeaway:** the deep, structured "good place to work" data is **paywalled or scraper-only**.
+Don't anchor the feature on it. Anchor on free positive signals + an honest confidence score,
+and offer licensed depth later if the business case justifies the fee.
+
+---
+
+## B. Legitimacy / fraud-protection — mostly FREE + official (build here first)
+
+| Source | Access reality | Signal it gives |
+|---|---|---|
+| **SEC EDGAR** | **Free official API** + full-text search. | Is this a **real registered filer** (public/large co.)? Strong existence + size signal. |
+| **GLEIF LEI** | **Free API.** | Confirms a **registered legal entity** (Legal Entity Identifier). |
+| **OpenCorporates** | API key required. **Free** for open/public-benefit (share-alike licence); **commercial use needs a paid plan** (~£2,250–£6,600/yr; verify current pricing). | Company registration existence/status across jurisdictions. |
+| **Companies House (UK)** | **Free API.** | UK entity existence (if we cover UK). |
+| **US state business registries / data.gov** | Fragmented by state; some APIs/bulk downloads. | Entity existence (US); patchy coverage. |
+| **DOL Open Data Portal** (`dataportal.dol.gov`, `apiprod.dol.gov/v4`) | **Free key** (~2-min signup). OSHA = 4M+ inspections/violations since 1972; Wage & Hour datasets. | **Bad-employer** signal (safety/wage violations) **and** corroborates a real operating employer. |
+| **FBI IC3 / FTC / BBB Scam Tracker** | Reporting portals; BBB has ratings (limited/No official free API). | Known-scam corroboration; BBB rating as a soft reputational input. |
+| **Domain WHOIS / age + MX/email domain** | Free-ish (WHOIS/RDAP, DNS). | **Young domain**, **no corporate email domain**, **personal-email recruiter** (Gmail/Yahoo) — classic scam signals. |
+| **Posting-pattern heuristics** | Our own data. | Cloned/cross-posted listings; **"no experience / full training provided"** phrasing appears in **~69% of scam posts** (research); urgency; off-platform contact; implausible pay. |
+
+**Takeaway:** we can verify *"is this a real, operating, non-sanctioned employer with no serious
+labor violations?"* almost entirely with **free, official, API-based** data. That directly
+upgrades Jobully Protect.
+
+---
+
+## How it maps onto what we already have
+
+Our Trust engine flags are currently **heuristic**. These sources turn several into **checked facts**:
+
+- `unverified_company` → resolved by **SEC EDGAR / GLEIF / OpenCorporates / state registry** hit
+  (or hardened when *none* match).
+- `young_domain` → confirmed by **WHOIS/RDAP** domain-age, not just a guess.
+- New signals to add: `registered_entity` (✓ found in a registry), `osha_violations` /
+  `wage_violations` (DOL), `personal_email_recruiter`, `gptw_certified` (positive),
+  `google_rating` (positive, low-confidence).
+- All cached on the **A5 Company profile** (`state.companies`) so we check each employer once
+  and reuse it across every posting from that company.
+
+The output follows our existing **honest-confidence pattern** (like `TrustResult` /
+`trust_confidence`): a reputation score **plus how much we could actually verify** — never a
+false precision.
+
+---
+
+## Suggested build order
+
+- **Phase 1 — Legitimacy (free, high trust):** SEC EDGAR + GLEIF LEI + WHOIS domain-age +
+  email-domain check + DOL/OSHA. Wire into the Trust engine; cache on A5. *Biggest ROI; no
+  license cost.*
+- **Phase 2 — Free positive reputation:** ingest the **GPTW certified list** + Fortune
+  Best Workplaces; add **Google Places rating** as a low-weight proxy. Ship a confidence-labeled
+  "good place to work" badge on matches.
+- **Phase 3 — Optional licensed depth:** a paid/licensed review feed (Glassdoor/Indeed
+  enterprise, Comparably, or a licensed aggregator) for true culture/pay ratings — **only** if
+  the business case justifies the fee. **No scraping.**
+
+## Guardrails
+
+- **ToS/legal:** scraping Glassdoor/Indeed/Comparably breaches their terms — off the table for a
+  commercial product. Prefer official APIs and openly-licensed/government data.
+- **Honesty:** reputation is a **confidence-weighted** signal, surfaced with *why* and *how much
+  we checked* — not a guarantee (same rule as verification: "reduces risk / flags," never
+  "guarantees legitimate").
+- **Coverage bias:** registry/filing data skews toward larger/US/public entities; small, new, or
+  foreign employers will read "unverified," which must mean *"we couldn't confirm"*, not *"bad."*
+- **Commercial-use licensing:** OpenCorporates free tier is open-project only; our use is
+  commercial → budget for the paid key if we adopt it (SEC EDGAR / GLEIF / DOL have no such limit).
+
+---
+
+## Sources
+- Glassdoor API status: [Zuplo](https://zuplo.com/learning-center/what-is-glassdoor-api), [APIs.io](https://apis.io/providers/glassdoor/) · Glassdoor→Indeed merger (1 Jul 2026): [onrec](https://onrec.com/news/how-employer-review-platforms-are-shaping-recruitment-success-in-2026)
+- Aggregator landscape: [BuiltIn — Glassdoor alternatives](https://builtin.com/articles/glassdoor-alternatives-employer-branding-reputation), [Gartner — Employer Reviews Platform](https://www.gartner.com/reviews/market/employer-reviews-platform), [Zippia](https://www.zippia.com/advice/employee-review-sites/)
+- Great Place to Work: [certified directory](https://www.greatplacetowork.com/en/certified-company), [Fortune World's Best 2026](https://www.greatplacetowork.com/en/press-releases/25-companies-named-to-fortune-worlds-best-workplaces-list-based-on-over-9-million-surveys)
+- Google Places reviews/rating: [Place Details data fields](https://developers.google.com/maps/documentation/places/web-service/place-data-fields), [Place Reviews](https://developers.google.com/maps/documentation/javascript/place-reviews)
+- OpenCorporates: [API reference](https://api.opencorporates.com/documentation/API-Reference), [pricing](https://opencorporates.com/pricing/), [Bellingcat guide](https://bellingcat.com/resources/2023/08/24/following-the-money-a-beginners-guide-to-using-the-opencorporates-api)
+- DOL/OSHA enforcement data: [DOL Enforcement Data](https://enforcedata.dol.gov/), [OSHA dataset catalog](https://enforcedata.dol.gov/views/oshaLab.php)
+- Fraudulent-posting signals: [FBI IC3 PSA](https://ic3.gov/PSA/2022/PSA220201), [SHRM](https://www.shrm.org/topics-tools/news/beware-fraudulent-job-postings-aim-to-steal-money-identity), [ESET WeLiveSecurity](https://welivesecurity.com/en/scams/the-job-hunters-guide-separating-genuine-offers-from-scams), [BuiltIn — avoid job scams](https://builtin.com/articles/avoid-job-scams)
