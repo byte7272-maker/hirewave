@@ -76,3 +76,35 @@ def company_profile(
     profile = build_profile(name, depth=depth, settings=state.settings, llm=_research_llm(state))
     store_profile(state.companies, profile)
     return _response(profile, cached=False)
+
+
+@router.get("/{company}/registry")
+def company_registry(
+    company: str, user: CurrentUser, state: StateDep,
+    job_id: str = Query("", description="resolve company + domain from this focused match when `company` is a placeholder"),
+    domain: str = Query("", description="override the company domain for the RDAP age check"),
+) -> dict:
+    """Phase-1 Jobully Protect — registry-checked legitimacy facts (SEC EDGAR + GLEIF + RDAP).
+
+    A public-data read (may-tier, no A3 confirm) that hits only the three fixed official
+    registries, never arbitrary web search, and is cached once per company per day on the A5
+    profile. Returns the sourced facts and the two derived booleans the Trust engine reads."""
+    from jobsearch.engines.verification.registry import get_or_check_registry
+
+    name = (company or "").strip()
+    dom = (domain or "").strip()
+    if name.lower() in _FOCUSED:
+        job = state.jobs.get(job_id) if job_id else None
+        name = (job.company if job is not None else "").strip()
+        if job is not None and not dom:
+            dom = (getattr(job, "company_domain", "") or "").strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "no company to look up")
+
+    report = get_or_check_registry(state.companies, name, dom)
+    return {
+        "company": name,
+        "confirmed_entity": report.confirmed_entity,
+        "is_public_filer": report.is_public_filer,
+        "registry": report.to_dict(),
+    }

@@ -74,3 +74,22 @@ def test_depth_quick_vs_deep_are_cached_separately():
 def test_requires_auth():
     c, _ = _client()
     assert c.get("/api/v1/companies/Acme/profile").status_code in (401, 403)
+
+
+def test_registry_endpoint_serves_cached_facts():
+    """Phase-1 registry read: a pre-seeded A5 cache entry is served without any network."""
+    c, state = _client()
+    h = _register(c)
+    # seed the cache with a fake transport (no wire), as a prior registry check would have
+    import json as _json
+    from jobsearch.engines.verification.registry import get_or_check_registry
+
+    def fetch(url, timeout):
+        if "company_tickers.json" in url:
+            return (200, _json.dumps({"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}}))
+        return (404, "")
+
+    get_or_check_registry(state.companies, "Apple Inc.", "", fetch=fetch)
+    out = c.get("/api/v1/companies/Apple Inc./registry", headers=h).json()
+    assert out["is_public_filer"] is True and out["confirmed_entity"] is True
+    assert out["registry"]["sec"]["ticker"] == "AAPL"

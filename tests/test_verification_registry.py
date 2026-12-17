@@ -1,0 +1,184 @@
+"""Phase-1 spike: registry-checked company legitimacy (SEC EDGAR + GLEIF + RDAP).
+
+Every test injects a fake transport (``(url, timeout) -> (status, body)``) so nothing touches
+the wire — the same convention the live clients use, just with canned responses.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from jobsearch.engines.verification import (
+    VerificationContext,
+    VerificationEngine,
+    check_company_registry,
+    domain_age,
+    get_or_check_registry,
+    gleif_lei_lookup,
+    sec_edgar_lookup,
+)
+from jobsearch.models.job import VerificationFlag
+from jobsearch.store import InMemoryRepository
+from jobsearch.models.company import CompanyProfile
+
+NOW = datetime(2026, 12, 16, tzinfo=timezone.utc)
+
+# --- canned registry payloads ----------------------------------------------
+
+_SEC_TICKERS = json.dumps({
+    "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+    "1": {"cik_str": 79958, "ticker": "ROST", "title": "ROSS STORES INC"},
+})
+
+_GLEIF_ACTIVE = json.dumps({"data": [{
+    "id": "HWUPKR0MPOU8FGXBT394",
+    "attributes": {"entity": {
+        "legalName": {"name": "Apple Inc."},
+        "status": "ACTIVE",
+        "jurisdiction": "US-CA",
+    }},
+}]})
+
+_GLEIF_EMPTY = json.dumps({"data": []})
+
+_RDAP_OLD = json.dumps({"events": [
+    {"eventAction": "registration", "eventDate": "1987-02-19T05:00:00Z"},
+    {"eventAction": "last changed", "eventDate": "2024-01-01T00:00:00Z"},
+]})
+
+_RDAP_YOUNG = json.dumps({"events": [
+    {"eventAction": "registration", "eventDate": "2026-11-01T00:00:00Z"},
+]})
+
+
+def _transport(routes: dict[str, tuple[int, str]]):
+    """A fake Fetcher: match a url by substring to a (status, body) pair; 404 otherwise."""
+    def fetch(url: str, timeout: float) -> tuple[int, str]:
+        for needle, resp in routes.items():
+            if needle in url:
+                return resp
+        return (404, "")
+    return fetch
+
+
+# --- individual clients -----------------------------------------------------
+
+def test_sec_exact_and_subset_match():
+    fetch = _transport({"company_tickers.json": (200, _SEC_TICKERS)})
+    exact = sec_edgar_lookup("Apple Inc.", fetch=fetch)
+    assert exact.is_filer and exact.ticker == "AAPL" and exact.cik == "0000320193"
+    subset = sec_edgar_lookup("Ross Stores", fetch=fetch)
+    assert subset.is_filer and subset.ticker == "ROST"
+
+
+def test_sec_no_false_match_on_generic_token():
+    fetch = _transport({"company_tickers.json": (200, _SEC_TICKERS)})
+    # "IT" is a single short token — must not latch onto an unrelated registrant.
+    assert sec_edgar_lookup("IT", fetch=fetch).is_filer is False
+    assert sec_edgar_lookup("Nonexistent Widgets", fetch=fetch).is_filer is False
+
+
+def test_gleif_active_entity_confirmed():
+    fetch = _transport({"api.gleif.org": (200, _GLEIF_ACTIVE)})
+    ent = gleif_lei_lookup("Apple Inc.", fetch=fetch)
+    assert ent.confirmed and ent.status == "ACTIVE"
+    assert ent.lei == "HWUPKR0MPOU8FGXBT394" and ent.jurisdiction == "US-CA"
+
+
+def test_gleif_empty_not_confirmed():
+    fetch = _transport({"api.gleif.org": (200, _GLEIF_EMPTY)})
+    assert gleif_lei_lookup("Totally Fake Co", fetch=fetch).confirmed is False
+
+
+def test_domain_age_old_and_young():
+    old = domain_age("apple.com", fetch=_transport({"rdap": (200, _RDAP_OLD)}), now=NOW)
+    assert old.days is not None and old.days > 365 * 30
+    young = domain_age("scammy.biz", fetch=_transport({"rdap": (200, _RDAP_YOUNG)}), now=NOW)
+    assert young.days is not None and young.days < 90
+
+
+def test_outage_reads_as_unknown_never_bad():
+    down = _transport({})  # everything 404s
+    rep = check_company_registry("Apple Inc.", "apple.com", fetch=down, now=NOW)
+    assert rep.confirmed_entity is False
+    assert rep.domain_age.days is None
+    assert rep.sources == []
+
+
+# --- coordinator ------------------------------------------------------------
+
+def test_check_company_registry_combines_and_sources():
+    fetch = _transport({
+        "company_tickers.json": (200, _SEC_TICKERS),
+        "api.gleif.org": (200, _GLEIF_ACTIVE),
+        "rdap": (200, _RDAP_OLD),
+    })
+    rep = check_company_registry("Apple Inc.", "apple.com", fetch=fetch, now=NOW)
+    assert rep.confirmed_entity and rep.is_public_filer
+    labels = {s["label"] for s in rep.sources}
+    assert labels == {"SEC EDGAR", "GLEIF LEI", "Domain (RDAP)"}
+    d = rep.to_dict()
+    assert d["is_public_filer"] and d["sec"]["ticker"] == "AAPL"
+
+
+# --- Trust-engine wiring ----------------------------------------------------
+
+def test_registry_confirmation_clears_unverified_flag(scam_job):
+    """A domain-less posting from an off-platform board normally earns UNVERIFIED_COMPANY;
+    a registry-confirmed entity clears it and records the positive facts."""
+    scam_job.description = "Standard analyst role at our firm."  # strip the scam language
+    engine = VerificationEngine()
+
+    plain = engine.verify(scam_job, context=VerificationContext())
+    assert VerificationFlag.UNVERIFIED_COMPANY in plain.flags
+
+    fetch = _transport({
+        "company_tickers.json": (200, _SEC_TICKERS),
+        "api.gleif.org": (200, _GLEIF_ACTIVE),
+    })
+    rep = check_company_registry("Apple Inc.", "", fetch=fetch, now=NOW)
+    ctx = VerificationContext.from_registry(rep)
+    confirmed = engine.verify(scam_job, context=ctx)
+    assert VerificationFlag.UNVERIFIED_COMPANY not in confirmed.flags
+    assert confirmed.authenticity_score >= plain.authenticity_score
+    assert confirmed.details["registry"]["is_public_filer"] is True
+
+
+def test_from_registry_feeds_young_domain(matching_job):
+    """A registry-resolved young domain drives the real YOUNG_DOMAIN flag."""
+    rep = check_company_registry(
+        "Globex", "globex.com",
+        fetch=_transport({"rdap": (200, _RDAP_YOUNG)}), now=NOW,
+    )
+    ctx = VerificationContext.from_registry(rep)
+    result = VerificationEngine().verify(matching_job, context=ctx)
+    assert VerificationFlag.YOUNG_DOMAIN in result.flags
+
+
+# --- A5 cache ---------------------------------------------------------------
+
+def test_registry_cached_on_company_profile_once_per_day():
+    repo = InMemoryRepository()
+    calls = {"n": 0}
+
+    def counting(url: str, timeout: float) -> tuple[int, str]:
+        calls["n"] += 1
+        if "company_tickers.json" in url:
+            return (200, _SEC_TICKERS)
+        if "api.gleif.org" in url:
+            return (200, _GLEIF_ACTIVE)
+        return (404, "")
+
+    first = get_or_check_registry(repo, "Apple Inc.", "", fetch=counting, now=NOW, day="2026-12-16")
+    assert first.is_public_filer
+    hits_after_first = calls["n"]
+    assert hits_after_first > 0
+
+    second = get_or_check_registry(repo, "Apple Inc.", "", fetch=counting, now=NOW, day="2026-12-16")
+    assert second.is_public_filer
+    assert calls["n"] == hits_after_first  # served from the A5 cache, no new fetches
+
+    profiles = [p for p in repo.all() if isinstance(p, CompanyProfile)]
+    assert len(profiles) == 1
+    assert profiles[0].snapshot["registry"]["sec"]["ticker"] == "AAPL"

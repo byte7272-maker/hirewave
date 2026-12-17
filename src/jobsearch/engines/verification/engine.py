@@ -34,6 +34,27 @@ class VerificationContext:
     #: Known-bad domains / company names (lowercased).
     scam_domains: frozenset[str] = field(default_factory=frozenset)
     scam_companies: frozenset[str] = field(default_factory=frozenset)
+    #: Phase-1 registry facts (SEC EDGAR / GLEIF LEI). When the company is confirmed by a
+    #: registry, the heuristic "unverified_company" penalty is suppressed and the positive
+    #: facts are recorded on the result — a guess upgraded to a checked fact.
+    registry_confirmed_entity: bool = False
+    registry_sec_filer: bool = False
+    #: Flat registry snapshot (``RegistryReport.to_dict()``) stamped into result details.
+    registry_facts: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_registry(cls, report, **base) -> "VerificationContext":
+        """Build a context from a :class:`~jobsearch.engines.verification.registry.RegistryReport`,
+        folding its domain age + confirmation booleans in over any ``base`` overrides."""
+        kwargs = dict(base)
+        if report is None:
+            return cls(**kwargs)
+        if report.domain_age.days is not None:
+            kwargs.setdefault("domain_age_days", report.domain_age.days)
+        kwargs["registry_confirmed_entity"] = report.confirmed_entity
+        kwargs["registry_sec_filer"] = report.is_public_filer
+        kwargs["registry_facts"] = report.to_dict()
+        return cls(**kwargs)
 
 
 # Signals that depend only on the posting text/fields.
@@ -73,11 +94,16 @@ class VerificationEngine:
             details[hit.flag.value] = hit.detail
 
         score = max(0, min(100, score))
+        result_details: dict = {"signals": details, "penalty_total": 100 - score}
+        if ctx.registry_facts:
+            # Positive, source-backed legitimacy facts — recorded alongside the fraud signals so
+            # the UI can show "Verified: SEC filer / registered entity" rather than only warnings.
+            result_details["registry"] = ctx.registry_facts
         result = VerificationResult(
             job_posting_id=job.id,
             authenticity_score=score,
             flags=flags,
-            details={"signals": details, "penalty_total": 100 - score},
+            details=result_details,
         )
         job.is_verified = result.authenticity_score >= 70
         return result
@@ -141,7 +167,13 @@ class VerificationEngine:
                     detail=f"Company domain is only {ctx.domain_age_days} days old",
                 )
             )
-        elif domain == "" and job.source_platform not in {"linkedin", "indeed", "greenhouse"}:
+        elif (
+            domain == ""
+            and job.source_platform not in {"linkedin", "indeed", "greenhouse"}
+            and not ctx.registry_confirmed_entity
+        ):
+            # No domain AND no registry confirmation — still a guess, so still a soft flag.
+            # A confirmed SEC filer / ACTIVE legal entity clears it: the company is real.
             out.append(
                 sig.SignalHit(
                     VerificationFlag.UNVERIFIED_COMPANY,

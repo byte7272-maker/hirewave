@@ -4,10 +4,30 @@ from jobsearch.engines.verification.engine import (
     VerificationContext,
     VerificationEngine,
 )
+from jobsearch.engines.verification.registry import (
+    DomainAge,
+    LegalEntity,
+    RegistryReport,
+    SecFiler,
+    check_company_registry,
+    domain_age,
+    get_or_check_registry,
+    gleif_lei_lookup,
+    sec_edgar_lookup,
+)
 from jobsearch.engines.verification.signals import SignalHit
 
 __all__ = [
     "SignalHit",
     "VerificationContext",
     "VerificationEngine",
+    "DomainAge",
+    "LegalEntity",
+    "RegistryReport",
+    "SecFiler",
+    "check_company_registry",
+    "domain_age",
+    "get_or_check_registry",
+    "gleif_lei_lookup",
+    "sec_edgar_lookup",
 ]
