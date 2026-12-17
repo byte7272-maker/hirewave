@@ -13,11 +13,13 @@ from jobsearch.engines.verification import (
     VerificationContext,
     VerificationEngine,
     check_company_registry,
+    clear_sec_cache,
     domain_age,
     get_or_check_registry,
     gleif_lei_lookup,
     sec_edgar_lookup,
 )
+from jobsearch.engines.verification import registry as _registry
 from jobsearch.models.job import VerificationFlag
 from jobsearch.store import InMemoryRepository
 from jobsearch.models.company import CompanyProfile
@@ -104,6 +106,45 @@ def test_outage_reads_as_unknown_never_bad():
     assert rep.confirmed_entity is False
     assert rep.domain_age.days is None
     assert rep.sources == []
+
+
+# --- SEC bulk-file cache ----------------------------------------------------
+
+def _counting_fetch(routes):
+    counts: dict[str, int] = {}
+
+    def fetch(url, timeout):
+        for needle, resp in routes.items():
+            if needle in url:
+                counts[needle] = counts.get(needle, 0) + 1
+                return resp
+        return (404, "")
+    return fetch, counts
+
+
+def test_sec_tickers_fetched_once_across_companies():
+    clear_sec_cache()
+    fetch, counts = _counting_fetch({"company_tickers.json": (200, _SEC_TICKERS)})
+    a = sec_edgar_lookup("Apple Inc.", fetch=fetch)
+    b = sec_edgar_lookup("Ross Stores", fetch=fetch)
+    assert a.ticker == "AAPL" and b.ticker == "ROST"
+    assert counts["company_tickers.json"] == 1  # bulk file pulled once, reused for both
+
+
+def test_sec_cache_refetches_after_ttl():
+    clear_sec_cache()
+    fetch, counts = _counting_fetch({"company_tickers.json": (200, _SEC_TICKERS)})
+    assert _registry._load_sec_tickers(fetch, ttl=0.0) is not None  # ttl=0 → always expired
+    assert _registry._load_sec_tickers(fetch, ttl=0.0) is not None
+    assert counts["company_tickers.json"] == 2
+
+
+def test_sec_cache_serves_stale_map_when_fetch_fails():
+    clear_sec_cache()
+    good, _ = _counting_fetch({"company_tickers.json": (200, _SEC_TICKERS)})
+    _registry._load_sec_tickers(good)              # prime the cache
+    down = _transport({})                           # now every fetch 404s
+    assert sec_edgar_lookup("Apple Inc.", fetch=down).ticker == "AAPL"  # stale map still matches
 
 
 # --- coordinator ------------------------------------------------------------

@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -71,6 +73,40 @@ def _get_json(url: str, fetch: Fetcher) -> Optional[object]:
         return json.loads(body)
     except Exception:  # noqa: BLE001
         return None
+
+
+# --- SEC bulk-file cache ----------------------------------------------------
+# ``company_tickers.json`` is the whole SEC name→CIK→ticker map (~1 MB) and barely changes
+# day to day, so re-downloading it per company lookup is wasteful. Cache the parsed map
+# process-wide with a TTL; the first lookup after expiry refetches. A failed fetch falls back
+# to a still-valid (even if just-expired) cached map rather than losing the ability to match.
+_SEC_TTL = 86_400.0  # 24h
+_sec_lock = threading.Lock()
+_sec_cache: dict = {"map": None, "ts": 0.0}
+
+
+def clear_sec_cache() -> None:
+    """Drop the cached SEC tickers map (used by tests; harmless in production)."""
+    with _sec_lock:
+        _sec_cache["map"] = None
+        _sec_cache["ts"] = 0.0
+
+
+def _load_sec_tickers(fetch: Fetcher, *, ttl: float = _SEC_TTL) -> Optional[dict]:
+    now = time.monotonic()
+    with _sec_lock:
+        cached = _sec_cache["map"]
+        if isinstance(cached, dict) and (now - _sec_cache["ts"]) < ttl:
+            return cached
+    data = _get_json(_SEC_TICKERS_URL, fetch)
+    if isinstance(data, dict):
+        with _sec_lock:
+            _sec_cache["map"] = data
+            _sec_cache["ts"] = now
+        return data
+    # Fetch failed — serve a stale map if we have one, else give up for this call.
+    with _sec_lock:
+        return _sec_cache["map"] if isinstance(_sec_cache["map"], dict) else None
 
 
 # --- facts ------------------------------------------------------------------
@@ -190,7 +226,7 @@ def sec_edgar_lookup(name: str, *, fetch: Optional[Fetcher] = None) -> SecFiler:
     if not slug:
         return out
     fetch = fetch or _default_fetch
-    data = _get_json(_SEC_TICKERS_URL, fetch)
+    data = _load_sec_tickers(fetch)
     if not isinstance(data, dict):
         return out
     out.source = _SEC_TICKERS_URL

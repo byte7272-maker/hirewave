@@ -13,6 +13,17 @@ from jobsearch.models.user import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _clear_sec_cache():
+    """The SEC tickers map is cached process-wide; reset it around every test so a canned
+    payload from one test never leaks into another."""
+    from jobsearch.engines.verification import clear_sec_cache
+
+    clear_sec_cache()
+    yield
+    clear_sec_cache()
+
+
 @pytest.fixture
 def user() -> User:
     return User(email="dev@example.com", full_name="Sam Dev", location="New York, NY")
