@@ -24,6 +24,7 @@ from jobsearch.api.schemas import (
     ReorderSavedRequest,
     SaveJobRequest,
 )
+from jobsearch.engines.matching.feedback import FeedbackSignal
 from jobsearch.engines.sourcing.skills import (
     CATEGORIES,
     CATEGORY_VERSION,
@@ -33,6 +34,16 @@ from jobsearch.engines.sourcing.skills import (
 from jobsearch.models import JobPosting, SavedJob, UserProfile, VerificationResult
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+
+#: Pre-populated reasons the user can pick when removing a match (the "not a fit" chip).
+#: The reason is stored on the profile (so the job stays off the list) AND fed to the
+#: ranker as a dismiss signal. "other" is always accepted as the catch-all.
+DISMISS_REASONS: dict[str, str] = {
+    "salary_too_low": "Salary too low",
+    "wrong_level": "Wrong seniority / level",
+    "not_my_field": "Not my field / role",
+    "other": "Not a fit",
+}
 
 #: Max jobs re-classified (and written back) on a single matches read. Bounds a read's
 #: synchronous classify+DB-write work so a large stale pool can't blow the request timeout;
@@ -275,6 +286,11 @@ def matches(
         selected = set(profile.preferences.job_categories)
     # Fresh accounts see only their sample matches; others see the real pool.
     visible = [j for j in _match_pool(state, user.id) if _visible(state, j)]
+    # Drop matches the user explicitly removed ("not a fit"); they stay off the list until
+    # un-dismissed. The reason was already fed to the ranker at dismiss time.
+    dismissed = set(profile.dismissed_matches or {})
+    if dismissed:
+        visible = [j for j in visible if j.id not in dismissed]
     # Lazily (re)classify jobs whose category predates the current classifier — but ONLY
     # when a category focus is active (otherwise the category is irrelevant to the result),
     # and BOUNDED per request so a large pool can't turn a read into unbounded classify+DB
@@ -365,6 +381,53 @@ def matches(
         except Exception:  # noqa: BLE001 — memory is a best-effort hint
             pass
     return out
+
+
+@router.get("/matches/dismiss-reasons")
+def dismiss_reasons(_user: CurrentUser) -> list[dict]:
+    """The pre-populated reasons the 'remove from matches' chip offers (code + label)."""
+    return [{"code": k, "label": v} for k, v in DISMISS_REASONS.items()]
+
+
+@router.post("/matches/{job_id}/dismiss")
+def dismiss_match(job_id: str, body: dict, state: StateDep, user: CurrentUser) -> dict:
+    """Remove a job from the user's matches, with a reason. The job is excluded from future
+    match lists, and the reason is fed to the ranker as a dismiss signal (nudging weights
+    away from what scored high on a role the user rejected)."""
+    reason = (str(body.get("reason") or "other")).strip().lower() or "other"
+    if reason not in DISMISS_REASONS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"unknown reason '{reason}' — expected one of {', '.join(DISMISS_REASONS)}",
+        )
+    job = state.jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
+    profile = state.profiles.get(user.id) or UserProfile(user_id=user.id)
+    profile.dismissed_matches[job_id] = reason
+    state.profiles.add(profile)
+    # Teach the ranker. Best-effort, and cheap: a flat semantic avoids an embedding call.
+    try:
+        result = state.matching.score(profile, job, semantic_override=0.5)
+        state.matching.record_feedback(profile, result, FeedbackSignal.DISMISS)
+    except Exception:  # noqa: BLE001 — feedback is best-effort, never block the removal
+        pass
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "reason": reason,
+        "reason_label": DISMISS_REASONS[reason],
+        "dismissed_count": len(profile.dismissed_matches),
+    }
+
+
+@router.delete("/matches/{job_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+def undismiss_match(job_id: str, state: StateDep, user: CurrentUser) -> None:
+    """Undo a removal — the job returns to the match list on the next load."""
+    profile = state.profiles.get(user.id)
+    if profile and job_id in (profile.dismissed_matches or {}):
+        profile.dismissed_matches.pop(job_id, None)
+        state.profiles.add(profile)
 
 
 @router.post("/reimport")

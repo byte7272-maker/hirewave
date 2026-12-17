@@ -11075,3 +11075,32 @@ interaction, so it must be the most obvious call-to-action on the screen, not th
 - The floating Assistant launcher is unmistakable at a glance — solid brand fill, white icon/label,
   clear shadow — and no longer shares the page's background color.
 - AA contrast on its icon/label; visible hover/press feedback; it does not overlap the notification toast.
+
+## P380 — "Not a fit" — remove a match with a reason (backend is LIVE)
+
+**Why:** there's no way to remove a job from Matches, so a bad match (e.g. a $30k remote coordinator
+that shouldn't be there) just sits in the list. New backend endpoints let the user remove one with a
+pre-populated reason; the reason also teaches the ranker.
+
+**Endpoints (live on the API base):**
+- `GET /api/v1/jobs/matches/dismiss-reasons` → `[{code,label}]` — the reason options (don't hard-code;
+  fetch these). Today: `salary_too_low` "Salary too low", `wrong_level` "Wrong seniority / level",
+  `not_my_field` "Not my field / role", `other` "Not a fit".
+- `POST /api/v1/jobs/matches/{job_id}/dismiss` body `{ "reason": "<code>" }` → removes it; returns
+  `{ok, job_id, reason, reason_label, dismissed_count}`.
+- `DELETE /api/v1/jobs/matches/{job_id}/dismiss` → undo (job returns on next load). 204.
+
+**UI (keep it minimal — one small control, not a cluster):**
+- On each match card, add a small, low-emphasis **"Not a fit"** affordance (a subtle ✕ in the card
+  corner, or a small ghost chip). It should not compete with the primary actions.
+- Tapping it opens a compact popover: **"Why remove this?"** with the fetched reasons as a few **large,
+  easy-to-tap chips** (Google-simple — no free-text required; "Not a fit" is the catch-all).
+- Picking a reason calls the POST, then the card animates out of the list.
+- Show a brief **"Removed · Undo"** toast (~5s) that calls the DELETE to restore it.
+- Removed jobs stay gone on reload (the backend excludes them from `/matches`) until undone.
+- The matches count / "strong matches" tiles should reflect the shorter list after a removal.
+
+### Acceptance
+- Every match card has an unobtrusive "Not a fit" control; using it shows the reason chips, removes the
+  card, and offers Undo.
+- Reasons come from `dismiss-reasons` (not hard-coded); removal persists across reloads; Undo restores.

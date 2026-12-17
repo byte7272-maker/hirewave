@@ -106,6 +106,10 @@ class UserProfile(DomainModel):
     #: Recently opened items across pages (most-recent first, capped) — powers a
     #: global "jump back in" rail on the dashboard.
     recently_viewed: list[RecentView] = Field(default_factory=list)
+    #: Matches the user explicitly removed from their list, job_id -> reason code
+    #: (e.g. "salary_too_low", "wrong_level", "not_my_field", "other"). Excluded from
+    #: future match lists; the reason also teaches the ranker (a dismiss feedback signal).
+    dismissed_matches: dict[str, str] = Field(default_factory=dict)
     #: Which résumé the user keeps as the *profile default* on a given job board,
     #: keyed by board slug ({"linkedin": "res_ab12", ...}). Résumés are tailored per
     #: JOB, not per site — but a user may deliberately keep a different general résumé

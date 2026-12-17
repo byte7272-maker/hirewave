@@ -312,15 +312,52 @@ def location_fit(profile: UserProfile, job: JobPosting) -> float:
     return 0.2 if not job.remote else 0.6
 
 
+#: Fallback salary floor (USD) by seniority rank, used ONLY when the user hasn't set an
+#: explicit minimum but their target implies a senior+ level. Conservative US-market
+#: heuristic so a director-targeter isn't shown a $30k role as the top match; the moment
+#: the user sets their own floor, that wins. Junior/mid ranks get no imposed floor.
+_SENIORITY_FLOOR = {3: 95_000, 4: 120_000, 5: 150_000, 6: 160_000}  # senior, lead/staff, principal, director
+
+
+def _effective_seniority_rank(profile: UserProfile) -> Optional[int]:
+    """The user's target seniority rank: the explicit preference when set, otherwise
+    inferred from their target roles / headline (e.g. "IT Director" -> director). None
+    when nothing implies a level."""
+    prefs = profile.preferences
+    want = (prefs.seniority or "").lower()
+    if want in _SENIORITY_RANK:
+        return _SENIORITY_RANK[want]
+    text = " ".join([*(prefs.target_roles or []), profile.headline or ""]).lower()
+    best: Optional[int] = None
+    for level, hints in _SENIORITY_HINTS.items():
+        if any(h in text for h in hints):
+            rank = _SENIORITY_RANK[level]
+            best = rank if best is None else max(best, rank)
+    return best
+
+
+def _effective_salary_floor(profile: UserProfile) -> Optional[int]:
+    """The user's pay floor: their explicit minimum when set, else a conservative floor
+    derived from their target seniority (so an unset profile targeting a senior+ role
+    still filters out far-below-band pay). None when there's nothing to derive from."""
+    wr = profile.preferences.salary_range
+    if wr and wr.minimum:
+        return wr.minimum
+    rank = _effective_seniority_rank(profile)
+    return _SENIORITY_FLOOR.get(rank) if rank is not None else None
+
+
 def salary_fit(profile: UserProfile, job: JobPosting) -> float:
-    want = profile.preferences.salary_range
     have = job.salary_range
     if not have or (have.minimum is None and have.maximum is None):
-        return 0.6  # unknown — mildly neutral
-    if want.minimum is None and want.maximum is None:
-        return 0.7
-    w_min = want.minimum or 0
-    w_max = want.maximum or (want.minimum or 0) * 3 or 10**9
+        return 0.6  # unknown job pay — mildly neutral
+    floor = _effective_salary_floor(profile)
+    wr = profile.preferences.salary_range
+    want_max = wr.maximum if (wr and wr.maximum) else None
+    if floor is None and want_max is None:
+        return 0.7  # no target (explicit or derivable) to compare against
+    w_min = floor or 0
+    w_max = want_max or (w_min * 3 if w_min else 10**9)
     h_min = have.minimum or have.maximum or 0
     h_max = have.maximum or have.minimum or 0
     # Overlap of [w_min,w_max] and [h_min,h_max].
@@ -332,6 +369,32 @@ def salary_fit(profile: UserProfile, job: JobPosting) -> float:
     if h_max < w_min:
         return max(0.0, 0.5 - (w_min - h_max) / max(1, w_min))
     return 0.5
+
+
+def target_mismatch_factor(profile: UserProfile, job: JobPosting) -> float:
+    """A multiplicative demotion in (0, 1] for a posting that clearly sits below the user's
+    target — pay well under their (explicit or derived) floor, or a level far below a
+    senior+ target. The per-component salary/seniority weights (0.08 / 0.05) are far too
+    small on their own to stop a far-below role from topping the list; this gate is what
+    keeps, e.g., a $30k remote coordinator from outranking a $150k+ director for a
+    director-targeter. Returns 1.0 (no effect) unless a target is known AND clearly missed."""
+    factor = 1.0
+    # Pay clearly below the floor.
+    floor = _effective_salary_floor(profile)
+    have = job.salary_range
+    if floor and have:
+        hi = have.maximum or have.minimum
+        if hi and hi < floor:
+            shortfall = (floor - hi) / floor  # 0..1, fraction below floor
+            if shortfall >= 0.25:  # >25% under the floor — a real, not marginal, miss
+                factor *= max(0.55, 1.0 - 0.6 * shortfall)
+    # Level far below a senior+ target (e.g. a junior/associate role for a director).
+    want_rank = _effective_seniority_rank(profile)
+    if want_rank is not None and want_rank >= 3:
+        job_rank = _implied_seniority(job)
+        if job_rank is not None and (want_rank - job_rank) >= 3:
+            factor *= 0.7
+    return factor
 
 
 def _implied_seniority(job: JobPosting) -> Optional[int]:
@@ -348,12 +411,11 @@ def _implied_seniority(job: JobPosting) -> Optional[int]:
 
 
 def seniority_fit(profile: UserProfile, job: JobPosting) -> float:
-    want = profile.preferences.seniority
-    if not want:
+    want_rank = _effective_seniority_rank(profile)  # explicit pref, else derived from target/headline
+    if want_rank is None:
         return 0.7
-    want_rank = _SENIORITY_RANK.get(want.lower())
     job_rank = _implied_seniority(job)
-    if want_rank is None or job_rank is None:
+    if job_rank is None:
         return 0.7
     diff = abs(want_rank - job_rank)
     return max(0.0, 1.0 - 0.25 * diff)

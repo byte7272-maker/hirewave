@@ -15,6 +15,7 @@ from jobsearch.engines.matching.scoring import (
     salary_fit,
     seniority_fit,
     skills_fit,
+    target_mismatch_factor,
 )
 from jobsearch.llm import EmbeddingProvider, build_embedder, cosine_similarity
 from jobsearch.models import JobPosting, UserProfile
@@ -86,6 +87,10 @@ class MatchingEngine:
         # mis-parsed, companyless alert row can't surface as the top match.
         if not (job.company or "").strip():
             composite *= _MISSING_COMPANY_FACTOR
+        # Demote a posting that clearly sits below the user's target band (pay well under
+        # their floor, or a level far below a senior+ target). The 0.08/0.05 salary/seniority
+        # weights are too small on their own to stop a far-below role topping the list.
+        composite *= target_mismatch_factor(profile, job)
         result = MatchResult(
             job=job,
             score=composite,
