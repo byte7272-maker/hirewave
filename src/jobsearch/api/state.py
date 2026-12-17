@@ -584,6 +584,42 @@ class AppState:
     def profile_for(self, user_id: str) -> Optional[UserProfile]:
         return self.profiles.get(user_id)
 
+    def verify_job(self, job, *, enrich: bool = False) -> "VerificationResult":
+        """Verify a job, memoizing the result in the rebuildable ``verifications`` cache.
+
+        ``enrich=True`` on a single-job trust/detail VIEW opts that job into Phase-1 registry
+        legitimacy checks (SEC EDGAR / GLEIF LEI / RDAP) when ``registry_checks_enabled`` is on —
+        the registry lookup is itself cached per company per day on the A5 profile, so repeated
+        views are free. A cached plain result is upgraded in place the first time it's viewed
+        with enrichment on; registry failures are soft (verification is computed without them).
+        List/visibility callers leave ``enrich`` False so ranking many jobs never fans out to
+        the registries."""
+        want_registry = enrich and self.settings.registry_checks_enabled
+        cached = self.verifications.get(job.id)
+        if cached is not None and (
+            not want_registry or (cached.details or {}).get("registry")
+        ):
+            return cached
+
+        ctx = None
+        if want_registry:
+            try:
+                from jobsearch.engines.verification import (
+                    VerificationContext,
+                    get_or_check_registry,
+                )
+
+                report = get_or_check_registry(
+                    self.companies, job.company, getattr(job, "company_domain", "") or ""
+                )
+                ctx = VerificationContext.from_registry(report)
+            except Exception:  # noqa: BLE001 — a registry/outage hiccup must never block the view
+                ctx = None
+
+        v = self.verification.verify(job, context=ctx)
+        self.verifications[job.id] = v
+        return v
+
     def log_activity(
         self, user_id: str, verb: str, subject_type: str, *,
         subject_id: str = "", subject_label: str = "", detail: str = "",

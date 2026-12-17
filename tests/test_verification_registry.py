@@ -182,3 +182,69 @@ def test_registry_cached_on_company_profile_once_per_day():
     profiles = [p for p in repo.all() if isinstance(p, CompanyProfile)]
     assert len(profiles) == 1
     assert profiles[0].snapshot["registry"]["sec"]["ticker"] == "AAPL"
+
+
+# --- gated + lazy verification wiring (AppState.verify_job) ------------------
+
+def _state(*, registry_on: bool):
+    from jobsearch.api.state import AppState
+    from jobsearch.config import Settings
+    from jobsearch.engines.integration import MockTokenExchanger
+
+    return AppState(
+        settings=Settings(llm_provider="mock", embedding_provider="mock",
+                          registry_checks_enabled=registry_on),
+        exchanger=MockTokenExchanger(),
+    )
+
+
+def _domainless_job(state):
+    from jobsearch.models import JobPosting
+    return state.jobs.add(JobPosting(
+        source_platform="unknown_board", title="Analyst", company="Apple Inc.",
+        company_domain="", description="Standard analyst role at our firm.",
+        url="https://x/job"))
+
+
+def test_verify_job_gate_off_does_not_touch_registry():
+    state = _state(registry_on=False)
+    job = _domainless_job(state)
+    v = state.verify_job(job, enrich=True)          # enrich requested but gate off
+    assert "registry" not in (v.details or {})
+    assert VerificationFlag.UNVERIFIED_COMPANY in v.flags
+
+
+def test_verify_job_gate_on_enriches_from_a5_cache():
+    state = _state(registry_on=True)
+    job = _domainless_job(state)
+    # seed the A5 cache so the lazy lookup serves from cache (no network)
+    get_or_check_registry(
+        state.companies, "Apple Inc.", "",
+        fetch=_transport({"company_tickers.json": (200, _SEC_TICKERS),
+                          "api.gleif.org": (200, _GLEIF_ACTIVE)}), now=NOW)
+
+    v = state.verify_job(job, enrich=True)
+    assert v.details["registry"]["is_public_filer"] is True
+    assert VerificationFlag.UNVERIFIED_COMPANY not in v.flags
+
+
+def test_verify_job_enrich_false_stays_cache_only():
+    """List/visibility callers (enrich=False) never fan out to the registries."""
+    state = _state(registry_on=True)
+    job = _domainless_job(state)
+    v = state.verify_job(job, enrich=False)
+    assert "registry" not in (v.details or {})
+    assert VerificationFlag.UNVERIFIED_COMPANY in v.flags
+
+
+def test_verify_job_upgrades_a_plain_cached_result_on_first_enriched_view():
+    state = _state(registry_on=True)
+    job = _domainless_job(state)
+    plain = state.verify_job(job, enrich=False)     # caches a plain result first
+    assert "registry" not in (plain.details or {})
+    get_or_check_registry(
+        state.companies, "Apple Inc.", "",
+        fetch=_transport({"company_tickers.json": (200, _SEC_TICKERS),
+                          "api.gleif.org": (200, _GLEIF_ACTIVE)}), now=NOW)
+    enriched = state.verify_job(job, enrich=True)   # same job, now viewed with enrichment
+    assert enriched.details["registry"]["is_public_filer"] is True

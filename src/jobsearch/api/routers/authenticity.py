@@ -35,9 +35,8 @@ def _job(job_id: str, state: StateDep) -> JobPosting:
 
 
 def _score(job: JobPosting, state: StateDep) -> int:
-    v = state.verifications.get(job.id) or state.verification.verify(job)
-    state.verifications[job.id] = v
-    return v.authenticity_score
+    # A single-job authenticity view — lazily enrich with registry facts when the gate is on.
+    return state.verify_job(job, enrich=True).authenticity_score
 
 
 @router.get("/job/{job_id}", response_model=AuthenticityOut)

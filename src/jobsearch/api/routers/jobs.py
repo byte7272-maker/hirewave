@@ -96,9 +96,10 @@ def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float 
     )
 
     v = state.verifications.get(job.id)
-    if v is None and ensure_verified:
-        v = state.verification.verify(job)
-        state.verifications[job.id] = v
+    if ensure_verified and (v is None or not (v.details or {}).get("registry")):
+        # Detail views only: verify on a miss, and lazily enrich with registry facts when the
+        # gate is on (matches-list ranking stays cache-only — ensure_verified is False there).
+        v = state.verify_job(job, enrich=True)
     tr = trust_score(job, v)
     fr = freshness_signal(job, v)
     block: dict = {
@@ -1064,10 +1065,7 @@ def get_verification(job_id: str, state: StateDep, _user: CurrentUser) -> Verifi
     job = state.jobs.get(job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
-    result = state.verifications.get(job_id)
-    if result is None:
-        result = state.verification.verify(job)
-        state.verifications[job_id] = result
+    result = state.verify_job(job, enrich=True)
     return result
 
 
@@ -1085,9 +1083,7 @@ def recheck_verification(
     job = state.jobs.get(job_id)
     if job is None or getattr(job, "owner_id", "") != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
-    result = state.verifications.get(job_id)
-    if result is None:
-        result = state.verification.verify(job)
+    result = state.verify_job(job, enrich=True)
     if refresh == "live" and getattr(state.gmail_fetcher, "live", False):
         state.verification.recheck_open(job, result)
     state.verifications[job_id] = result

@@ -409,6 +409,15 @@ class Settings(BaseSettings):
     #: premium LLM so matching still has real signal. Off by default — it spends one
     #: premium call per parked job and depends on a healthy Anthropic key.
     jd_infer_enabled: bool = Field(default=False, validation_alias="JOBSEARCH_JD_INFER_ENABLED")
+    #: Jobully Protect — Phase-1 registry legitimacy checks (SEC EDGAR / GLEIF LEI / RDAP
+    #: domain age). When on, a single-job trust/detail VIEW lazily enriches that job's
+    #: verification with registry-checked facts (cached per company per day on the A5 profile).
+    #: Off by default — it makes outbound calls to the registries, so it is opt-in, and it only
+    #: ever fires on a detail view (never during bulk ingestion or matches-list ranking, which
+    #: would be a verify storm). Failures are soft: an outage leaves verification unchanged.
+    registry_checks_enabled: bool = Field(
+        default=False, validation_alias="JOBSEARCH_REGISTRY_CHECKS"
+    )
 
     # --- Dedicated job mailbox (best-privacy: a mailbox that holds ONLY job mail) ---
     # Scanned over IMAP for job email of every kind (alerts, applications, recruiters,

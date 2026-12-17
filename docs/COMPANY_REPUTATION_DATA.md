@@ -95,6 +95,20 @@ false precision.
 - **Phase 1 — Legitimacy (free, high trust):** SEC EDGAR + GLEIF LEI + WHOIS domain-age +
   email-domain check + DOL/OSHA. Wire into the Trust engine; cache on A5. *Biggest ROI; no
   license cost.*
+  - ✅ **Shipped (spike):** `engines/verification/registry.py` — SEC EDGAR + GLEIF LEI +
+    domain age via **RDAP** (the HTTPS/JSON successor to port-43 WHOIS). Combined into a sourced
+    `RegistryReport`, cached once per company per day on the A5 profile
+    (`snapshot["registry"]`). Folded into the Trust engine via
+    `VerificationContext.from_registry()`: a confirmed SEC filer / ACTIVE legal entity clears
+    the heuristic `unverified_company` penalty, a registry-resolved young domain drives the real
+    `young_domain` flag, and positive facts land on `VerificationResult.details["registry"]`.
+  - ✅ **Turned on (gated + lazy):** `AppState.verify_job(job, enrich=True)` runs the registry
+    enrichment on a single-job trust/**detail view** only, behind the
+    `registry_checks_enabled` setting (`JOBSEARCH_REGISTRY_CHECKS`, default **off**). Bulk
+    ingestion and matches-list ranking stay cache-only (no verify storm); registry failures are
+    soft. Read-only `GET /companies/{company}/registry` surfaces the cached facts.
+  - ⏳ **Still to add:** email-domain (free-mail sender) check, DOL/OSHA violation lookup,
+    and a UI "Verified" badge that reads `details["registry"]`.
 - **Phase 2 — Free positive reputation:** ingest the **GPTW certified list** + Fortune
   Best Workplaces; add **Google Places rating** as a low-weight proxy. Ship a confidence-labeled
   "good place to work" badge on matches.
