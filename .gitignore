@@ -35,6 +35,9 @@ Thumbs.db
 
 # Local data
 data/
+# …but the packaged reputation seed ships inside the source tree and MUST be tracked.
+!src/jobsearch/data/
+!src/jobsearch/data/**
 *.sqlite
 *.db
 railway-variables.txt

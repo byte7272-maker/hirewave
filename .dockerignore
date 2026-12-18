@@ -9,6 +9,9 @@ __pycache__/
 .git/
 .gitignore
 data/
+# …but the packaged reputation seed ships inside the source tree and MUST be in the image.
+!src/jobsearch/data/
+!src/jobsearch/data/**
 *.sqlite
 *.db
 
