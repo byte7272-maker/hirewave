@@ -432,6 +432,19 @@ class Settings(BaseSettings):
     reputation_places_api_key: str = Field(
         default="", validation_alias="JOBSEARCH_PLACES_API_KEY"
     )
+    #: Jobully Protect — Phase-1 DOL/OSHA labor-records lookup. Confidence-gated (exact normalized
+    #: name + location corroboration) and INFORMATIONAL ONLY — it never lowers the trust score. On a
+    #: detail view only (never while ranking a matches list), and only when a DOL key is set. Off by
+    #: default. A matched OSHA inspection corroborates a real operating employer; cited violations
+    #: are shown at high confidence only, framed as "an establishment of this name".
+    dol_checks_enabled: bool = Field(
+        default=False, validation_alias="JOBSEARCH_DOL_CHECKS"
+    )
+    #: Free DOL Open Data Portal API key (dataportal.dol.gov/api-keys). Without it the DOL/OSHA
+    #: lookup is skipped entirely (nothing shown). Passed as the X-API-KEY query parameter.
+    dol_api_key: str = Field(
+        default="", validation_alias="JOBSEARCH_DOL_API_KEY"
+    )
 
     # --- Dedicated job mailbox (best-privacy: a mailbox that holds ONLY job mail) ---
     # Scanned over IMAP for job email of every kind (alerts, applications, recruiters,

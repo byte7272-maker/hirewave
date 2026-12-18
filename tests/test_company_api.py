@@ -115,3 +115,21 @@ def test_reputation_endpoint_serves_free_recognition_badge():
     out = c.get("/api/v1/companies/Cisco/reputation", headers=h).json()
     assert out["badge"]["kind"] == "great_place"
     assert out["reputation"]["on_best_list"] is True
+
+
+def test_labor_endpoint_gated_off_by_default():
+    c, _ = _client()
+    h = _register(c)
+    assert c.get("/api/v1/companies/Acme Corp/labor", headers=h).status_code == 404
+
+
+def test_labor_endpoint_without_key_is_not_checked():
+    # gate on but no DOL key → the lookup is skipped entirely (no network), nothing surfaced
+    state = AppState(
+        settings=Settings(llm_provider="mock", embedding_provider="mock",
+                          dol_checks_enabled=True),
+        exchanger=MockTokenExchanger())
+    c = TestClient(create_app(state=state))
+    h = _register(c)
+    out = c.get("/api/v1/companies/Acme Logistics/labor", headers=h).json()
+    assert out["matched"] is False and out["labor"]["checked"] is False

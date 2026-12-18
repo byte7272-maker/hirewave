@@ -111,12 +111,21 @@ false precision.
     `application_email` against the company domain; a free webmail address (gmail/yahoo/…, −25)
     or a domain mismatch (−15) fires the flag. A corporate address or a sub/parent domain of the
     company's never fires.
-  - ⏳ **Deliberately deferred — DOL/OSHA "bad-employer" lookup:** OSHA/WHD records key on
-    *establishment* name, not the hiring legal entity, so fuzzy name-matching risks labeling a
-    real employer a violator on a false match — a defamation/honesty hazard. Needs a
-    confidence-gated matcher (LEI/EIN anchor, address corroboration) before it can auto-flag;
-    not a rushed spike.
-  - ⏳ **Still to add:** a UI "Verified" badge that reads `details["registry"]`.
+  - ✅ **Shipped — DOL/OSHA labor-records lookup (confidence-gated, informational):**
+    `engines/verification/labor.py`. Resolves the earlier defamation hazard by design rather than
+    by auto-flagging: (1) **exact normalized-name match only** (no fuzzy/partial — the hazard),
+    plus the SEC-style distinctive-name guard; (2) **location corroboration** — same name + same
+    US state → `high`, exact distinctive name with no state → `moderate`, same name in a
+    *different* state → dropped; (3) it is **information, never a penalty** — it rides on
+    `protect["labor"]` and **never feeds the trust score**, so a bad match can't brand a real
+    employer; (4) an OSHA *inspection* is treated as a positive "real operating employer"
+    corroboration, and only the separate *violation* records (serious/willful/repeat) are counted,
+    **at `high` confidence only**, always framed as "an establishment of this name". Gated + keyed +
+    lazy like the Places proxy (`JOBSEARCH_DOL_CHECKS` + `JOBSEARCH_DOL_API_KEY`, both default off;
+    key is a free `dataportal.dol.gov` signup), detail-view only, cached per company/day on A5
+    (`snapshot["labor"]`), fails soft. `GET /companies/{company}/labor` serves the full report.
+  - ✅ **UI "Verified employer" badge shipped** (Readdy P381) — reads `protect.legitimacy`
+    (`details["registry"]`) with a SEC EDGAR / GLEIF LEI source popover.
 - **Phase 2 — Free positive reputation:** ingest the **GPTW certified list** + Fortune
   Best Workplaces; add **Google Places rating** as a low-weight proxy. Ship a confidence-labeled
   "good place to work" badge on matches.

@@ -137,3 +137,36 @@ def company_reputation(
         state.companies, name, places_key=state.settings.reputation_places_api_key
     )
     return {"company": name, "badge": report.badge, "reputation": report.to_dict()}
+
+
+@router.get("/{company}/labor")
+def company_labor(
+    company: str, user: CurrentUser, state: StateDep,
+    job_id: str = Query("", description="resolve the company + location from this focused match when `company` is a placeholder"),
+    location: str = Query("", description="override the location used for state corroboration"),
+) -> dict:
+    """Phase-1 Jobully Protect — DOL/OSHA public labor records (confidence-gated, informational).
+
+    Confirms a real operating establishment of this name and, at high confidence only, surfaces
+    cited safety violations — always framed as "an establishment of this name", never a verdict on
+    the employer, and it NEVER affects the trust score. Needs the DOL gate on and a DOL API key;
+    cached once per company per day on the A5 profile. A may-tier public-data read."""
+    from jobsearch.engines.verification.labor import get_or_check_labor
+
+    if not state.settings.dol_checks_enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "DOL/OSHA checks are not enabled")
+
+    name = (company or "").strip()
+    loc = (location or "").strip()
+    if name.lower() in _FOCUSED:
+        job = state.jobs.get(job_id) if job_id else None
+        name = (job.company if job is not None else "").strip()
+        if job is not None and not loc:
+            loc = (job.location or "").strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "no company to look up")
+
+    report = get_or_check_labor(
+        state.companies, name, location=loc, api_key=state.settings.dol_api_key)
+    return {"company": name, "matched": report.matched,
+            "operating_confirmed": report.operating_confirmed, "labor": report.to_dict()}

@@ -165,6 +165,18 @@ def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float 
     # through raw verification details. Each part is present only when there's something to show;
     # legitimacy appears on detail views (and cached thereafter), reputation whenever recognized.
     protect = _protect_block(v, rep_badge)
+    # Phase-1 DOL/OSHA labor records — detail views only (ensure_verified), gated + keyed + lazy
+    # like the Places proxy. INFORMATIONAL: it rides on `protect["labor"]` and NEVER feeds the
+    # trust score (a false establishment-name match must not brand a real employer a violator).
+    if (ensure_verified and getattr(state.settings, "dol_checks_enabled", False)
+            and getattr(state.settings, "dol_api_key", "") and job.company):
+        from jobsearch.engines.verification.labor import get_or_check_labor
+
+        labor = get_or_check_labor(
+            state.companies, job.company, location=job.location or "",
+            api_key=state.settings.dol_api_key)
+        if labor.matched:
+            protect["labor"] = labor.to_dict()
     if protect:
         block["protect"] = protect
 
