@@ -11177,3 +11177,75 @@ Detail endpoints for an expanded panel / "why": `GET /api/v1/companies/{company}
 - A posting with `action:"warn"`/concerns shows an amber "Verify before applying" chip listing the
   concerns in plain language, visually distinct from the reputation badge.
 - Cards with no `protect` data render exactly as before — no empty badges, no "unverified" labels.
+
+## P382 — Jobully Protect: public labor records (DOL/OSHA) on the job DETAIL view
+
+**Why:** We now check public DOL/OSHA records as a legitimacy signal. Used carefully this is powerful —
+it confirms a real, physically-operating employer and (rarely) surfaces serious safety findings. Used
+carelessly it would be defamatory, because OSHA records key on an *establishment name*, not the hiring
+legal entity. The backend is built to be conservative (exact-name + location-corroborated matching, and
+it **never affects the trust score**); the UI must match that restraint. This is **information, framed as
+"an establishment of this name," never a verdict on the employer.**
+
+**Where:** job **DETAIL view only** (it's a lazy, keyed lookup — it is never on the matches list). It is
+also behind an operator setting + API key, so on most environments `protect.labor` will simply be absent —
+render nothing then.
+
+**Data — an optional `labor` object inside the existing `protect` block** (single-job detail responses;
+also `GET /api/v1/companies/{company}/labor?job_id=` for the expanded panel). Present ONLY when a confident
+match was found; every field optional:
+
+```jsonc
+"protect": {
+  // ... legitimacy / reputation / authenticity as in P381 ...
+  "labor": {
+    "operating_confirmed": true,       // a real OSHA-inspected worksite operates under this name
+    "confidence": "high",              // high (name + state match) | moderate (exact name, no state)
+    "inspection_count": 7,
+    "most_recent": "2023-09-01",
+    "serious_violations": 2,           // populated at HIGH confidence only; 0 otherwise
+    "willful_violations": 0,
+    "repeat_violations": 1,
+    "note": "Public OSHA records show a real operating establishment named 'ACME LOGISTICS, INC.' in TX (7 inspection records). 3 serious/willful/repeat safety findings are on record for an establishment of this name — verify it is the same employer before drawing conclusions.",
+    "records": [
+      {"estab_name":"ACME LOGISTICS, INC.","city":"Austin","state":"TX","open_date":"2023-09-01","confidence":"high"}
+    ],
+    "source": "https://www.osha.gov/ords/imis/establishment.html"
+  }
+}
+```
+
+**UI — a small "Public records" section in the Protect panel, two distinct, muted treatments:**
+
+1. **Operating employer confirmed** (`operating_confirmed` true) — a **positive/neutral** line, e.g. a
+   grey-teal check chip **"Operating employer — public labor records"**. On tap/hover show the first
+   sentence of `note` ("Public OSHA records show a real operating establishment named '…' in TX (7
+   inspection records)"). Treat this as *corroboration of a real employer* — reassuring, not a warning.
+
+2. **Safety records on file** — show ONLY when `confidence` is `"high"` AND
+   `serious_violations + willful_violations + repeat_violations > 0`. A **muted, neutral-caution**
+   informational line (grey/slate, an "info" or document icon — **NOT** red, and **visually different
+   from P381's amber "Verify before applying" fraud chip**): e.g. **"Public safety records (OSHA): 3
+   serious/willful/repeat findings for an establishment of this name"**, with the **verify caveat from
+   `note` always visible**: "verify it is the same employer before drawing conclusions." Link the `source`.
+
+**Rules (non-negotiable — this is the defamation guardrail):**
+- **Never** phrase it as "this employer violated…" or "bad employer." Always "an establishment of this
+  name," mirroring `note`. The counts describe *records*, not an adjudication.
+- Show violation counts **only at `high` confidence**. At `moderate` confidence show *only* the positive
+  "operating employer confirmed" line and **never** any violation/caution text (the backend already zeroes
+  the counts at moderate — the UI must not resurrect them).
+- This block is **informational and must not change the Protect/trust score or the authenticity verdict.**
+  It is separate from the P381 authenticity "Verify before applying" chip (that's fraud; this is public
+  labor records) — never merge the two or let OSHA findings color the fraud verdict.
+- Keep it **understated**: a real company having OSHA inspection history is normal and mostly neutral. No
+  alarmist colors, no scare copy, no badge on the matches list.
+- Absent `labor` (the common case) → render nothing; no placeholder, no "no records found" line.
+
+### Acceptance
+- A detail view for a confidently-matched employer shows a calm "Operating employer — public labor records"
+  chip whose popover cites the OSHA establishment + inspection count.
+- Serious/willful/repeat counts appear only at high confidence, in a muted neutral style distinct from the
+  amber fraud chip, always with the "verify it is the same employer" caveat and the OSHA source link.
+- A moderate-confidence match shows the positive operating-confirmed line only — no violation text.
+- When `protect.labor` is absent (most environments), the panel looks exactly as in P381 — no empty section.

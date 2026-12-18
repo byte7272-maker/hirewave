@@ -148,6 +148,57 @@ def test_cached_on_company_profile():
     assert len(profiles) == 1 and profiles[0].snapshot["labor"]["operating_confirmed"] is True
 
 
+def test_estab_filter_value_strips_suffixes_and_uppercases():
+    from jobsearch.engines.verification.labor import _estab_filter_value
+
+    assert _estab_filter_value("Acme Logistics, Inc.") == "ACME LOGISTICS"
+    assert _estab_filter_value("Ross Stores LLC") == "ROSS STORES"
+
+
+def test_inspection_query_uses_single_object_like_filter_not_an_array():
+    # DOL v4 filter_object is a single JSON object, not an array; name filter is a LIKE on estab_name
+    import json
+    import urllib.parse
+
+    seen = {}
+
+    def fetch(url, timeout):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        seen["filter"] = json.loads(q["filter_object"][0])
+        seen["key_in_query"] = "X-API-KEY" in q
+        return 200, json.dumps({"data": []})
+
+    osha_lookup("Acme Logistics", state="TX", api_key="k", fetch=fetch)
+    assert isinstance(seen["filter"], dict)            # object, not [ ... ]
+    assert seen["filter"]["field"] == "estab_name" and seen["filter"]["operator"] == "like"
+    assert seen["filter"]["value"].startswith("%") and "ACME LOGISTICS" in seen["filter"]["value"]
+    assert seen["key_in_query"] is True                # key is a query param, not a header
+
+
+def test_violations_filtered_by_activity_nr_in_operator_and_letter_codes():
+    import json
+    import urllib.parse
+
+    insp = [{"estab_name": "Acme Logistics", "site_state": "TX", "activity_nr": "111",
+             "open_date": "2022-01-01T00:00:00"}]
+    # OSHA viol_type is a letter code: S=serious, W=willful, R=repeat, O=other
+    viol = [{"activity_nr": "111", "viol_type": "S"}, {"activity_nr": "111", "viol_type": "W"},
+            {"activity_nr": "111", "viol_type": "R"}, {"activity_nr": "111", "viol_type": "O"}]
+    captured = {}
+
+    def fetch(url, timeout):
+        if "/violation/" in url:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            captured["vfilter"] = json.loads(q["filter_object"][0])
+            return 200, json.dumps({"data": viol})
+        return 200, json.dumps({"data": insp})
+
+    rep = osha_lookup("Acme Logistics", state="TX", api_key="k", fetch=fetch)
+    assert captured["vfilter"]["field"] == "activity_nr" and captured["vfilter"]["operator"] == "in"
+    assert captured["vfilter"]["value"] == ["111"]
+    assert rep.serious_violations == 1 and rep.willful_violations == 1 and rep.repeat_violations == 1
+
+
 def test_report_round_trips_through_dict():
     rep = LaborReport(name="Acme", checked=True, matched=True, operating_confirmed=True,
                       confidence="high", inspection_count=3, serious_violations=2)

@@ -138,14 +138,30 @@ class LaborReport:
         }
 
 
-def _dol_url(base: str, api_key: str, *, filter_field: str, value: str, limit: int = 25) -> str:
-    """A DOL v4 query URL. The key rides in the query string; a best-effort server-side filter
-    narrows by establishment name, but the real gate is the client-side matcher below (so a
-    filter the API ignores or rejects just means we match over whatever came back — or nothing)."""
-    filt = json.dumps([{"field": filter_field, "operator": "like", "value": value}])
-    params = urllib.parse.urlencode({
-        "X-API-KEY": api_key, "limit": limit, "filter_object": filt})
-    return f"{base}?{params}"
+#: Legal-entity suffixes dropped from the establishment filter so "Acme Logistics, Inc." is found
+#: when searching "Acme Logistics" (the exact match is still enforced client-side afterwards).
+_LEGAL_SUFFIX = frozenset(
+    "inc incorporated llc corp corporation co company ltd limited lp llp plc gmbh sa".split())
+
+
+def _estab_filter_value(name: str) -> str:
+    """A distinctive, upper-cased core of the name for a case-tolerant ``like %core%`` filter.
+    OSHA stores establishment names upper-cased, so we upper-case the needle; legal suffixes and
+    punctuation are stripped so the comma in "ACME LOGISTICS, INC." doesn't defeat the match."""
+    cleaned = re.sub(r"[^\w\s]", " ", name or "")
+    toks = [t for t in cleaned.upper().split() if t.lower() not in _LEGAL_SUFFIX]
+    return " ".join(toks) or cleaned.upper().strip()
+
+
+def _dol_url(base: str, api_key: str, filter_obj: dict, *, limit: int = 50) -> str:
+    """A DOL v4 query URL. ``X-API-KEY`` rides in the query string (the header form 401s on this
+    API), and ``filter_object`` is a single JSON object (not an array). The server-side filter only
+    narrows candidates — the confident-match gate is enforced client-side, so a filter the API
+    ignores or rejects just means we match over whatever came back (or over nothing)."""
+    params = {"X-API-KEY": api_key, "limit": str(limit),
+              "filter_object": json.dumps(filter_obj)}
+    # encode spaces as %20 (not +), matching DOL's documented filter_object encoding
+    return f"{base}?{urllib.parse.urlencode(params, quote_via=urllib.parse.quote)}"
 
 
 def _rows(data: object) -> list[dict]:
@@ -178,7 +194,9 @@ def osha_lookup(name: str, *, state: str = "", api_key: str = "",
     report.checked = True
     report.source = _PUBLIC_LOOKUP
 
-    data = _get_json(_dol_url(_INSPECTION_URL, api_key, filter_field="estab_name", value=name), fetch)
+    insp_filter = {"field": "estab_name", "operator": "like",
+                   "value": f"%{_estab_filter_value(name)}%"}
+    data = _get_json(_dol_url(_INSPECTION_URL, api_key, insp_filter), fetch)
     rows = _rows(data)
     matches: list[LaborRecord] = []
     for row in rows:
@@ -190,7 +208,7 @@ def osha_lookup(name: str, *, state: str = "", api_key: str = "",
         matches.append(LaborRecord(
             estab_name=rec_name, city=_g(row, "site_city", "city"), state=rec_state,
             activity_nr=_g(row, "activity_nr", "activity_number", "inspection_nr"),
-            open_date=_g(row, "open_date", "inspection_date", "date"), confidence=conf))
+            open_date=_g(row, "open_date", "inspection_date", "date")[:10], confidence=conf))
 
     if not matches:
         return report
@@ -212,23 +230,27 @@ def osha_lookup(name: str, *, state: str = "", api_key: str = "",
 
 def _enrich_violations(report: LaborReport, high_matches: list[LaborRecord],
                        api_key: str, fetch: Fetcher) -> None:
+    """Count serious/willful/repeat violations for the matched inspections. The violation table
+    has NO establishment name — it keys on ``activity_nr`` — so it is filtered with the ``in``
+    operator over the matched inspections' activity numbers. ``viol_type`` is a letter code
+    (S=serious, W=willful, R=repeat, O=other); the uppercase ``startswith`` also accepts the
+    spelled-out words, so both forms count."""
     activity_nrs = {r.activity_nr for r in high_matches if r.activity_nr}
     if not activity_nrs:
         return
-    data = _get_json(
-        _dol_url(_VIOLATION_URL, api_key, filter_field="estab_name",
-                 value=report.records[0].estab_name or report.name, limit=100), fetch)
+    viol_filter = {"field": "activity_nr", "operator": "in", "value": sorted(activity_nrs)}
+    data = _get_json(_dol_url(_VIOLATION_URL, api_key, viol_filter, limit=500), fetch)
     serious = willful = repeat = 0
     for row in _rows(data):
+        # defensive: the in-filter should already scope this, but re-check the join key
         if _g(row, "activity_nr", "activity_number", "inspection_nr") not in activity_nrs:
             continue
-        kind = _g(row, "viol_type", "violation_type", "type").lower()
-        gravity = _g(row, "gravity")
-        if "willful" in kind:
+        code = _g(row, "viol_type", "violation_type", "type").upper()
+        if code.startswith("W"):
             willful += 1
-        elif "repeat" in kind:
+        elif code.startswith("R"):
             repeat += 1
-        elif "serious" in kind or (gravity and gravity not in ("0", "1")):
+        elif code.startswith("S"):
             serious += 1
     report.serious_violations = serious
     report.willful_violations = willful
