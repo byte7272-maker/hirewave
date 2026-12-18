@@ -144,6 +144,20 @@ def test_protect_block_assembles_legitimacy_reputation_and_authenticity():
     assert p["authenticity"] == {"score": 92, "action": "show", "concerns": ["young_domain"]}
 
 
+def test_matchout_schema_round_trips_protect_and_reputation():
+    """Regression: the matches response schema must CARRY protect/reputation — they were being
+    silently dropped because the fields weren't declared on MatchOut."""
+    from jobsearch.api.schemas import MatchOut
+
+    tb = {"trust": 80, "protect": {"authenticity": {"score": 90, "action": "show", "concerns": []}},
+          "reputation": {"kind": "great_place"}}
+    m = MatchOut(job_id="j1", title="T", company="Cisco", score=70.0,
+                 matching_skills=[], gap_skills=[], **tb)
+    dumped = m.model_dump()
+    assert dumped["protect"]["authenticity"]["action"] == "show"
+    assert dumped["reputation"]["kind"] == "great_place"
+
+
 def test_protect_block_omits_absent_parts():
     from jobsearch.api.routers.jobs import _protect_block
     from jobsearch.models import VerificationResult

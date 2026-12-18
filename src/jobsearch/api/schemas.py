@@ -196,6 +196,11 @@ class JobCardOut(JobPosting):
     recommendation_reason: str = ""
     verified_at: Optional[str] = None
     freshness: Optional[FreshnessOut] = None
+    #: Jobully Protect — "good place to work" badge + the consolidated protect object (legitimacy
+    #: + reputation + fraud verdict). Present only when the Protect feature flags are on and there
+    #: is something to show; absent means "not confirmed", never "bad".
+    reputation: Optional[dict] = None
+    protect: Optional[dict] = None
 
 
 class ClientJDRequest(BaseModel):
@@ -239,6 +244,11 @@ class MatchOut(BaseModel):
     verified_at: Optional[str] = None
     #: Tier-1 freshness/legitimacy stamp ("Checked 2h ago" / "may be filled" / …).
     freshness: Optional[FreshnessOut] = None
+    #: Jobully Protect — "good place to work" badge + the consolidated protect object (legitimacy
+    #: + reputation + fraud verdict). Present only when the Protect flags are on and there's
+    #: something to show; absent means "not confirmed", never "bad".
+    reputation: Optional[dict] = None
+    protect: Optional[dict] = None
     #: Direct link to the posting (e.g. the LinkedIn URL) so the user can open it.
     url: str = ""
     location: str = ""
