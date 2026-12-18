@@ -157,8 +157,20 @@ def recognitions_for(name: str) -> list[Recognition]:
     row = _load_seed().get(slug)
     if not row:
         return []
-    return [Recognition(kind=str(row.get("recognition", "")),
-                        list=str(row.get("list", "")), source=str(row.get("source", "")))]
+    # v2 format: a company may hold several recognitions (on multiple lists). Back-compat: the
+    # hand seed's flat single recognition (recognition/list/source on the row) is still read.
+    recs = row.get("recognitions")
+    if isinstance(recs, list) and recs:
+        out = []
+        for r in recs:
+            if isinstance(r, dict) and (r.get("kind") or r.get("list")):
+                out.append(Recognition(kind=str(r.get("kind", "")), list=str(r.get("list", "")),
+                                       source=str(r.get("source", ""))))
+        return out
+    if row.get("recognition") or row.get("list"):
+        return [Recognition(kind=str(row.get("recognition", "")),
+                            list=str(row.get("list", "")), source=str(row.get("source", "")))]
+    return []
 
 
 def google_place_rating(name: str, *, places_key: str, fetch: Optional[Fetcher] = None) -> PublicRating:

@@ -5,23 +5,174 @@
       "fortune_best": "On the Fortune 100 Best Companies to Work For list (produced by Great Place to Work).",
       "gptw_certified": "Great Place to Work-Certified."
     },
-    "seed_version": "2026-12-17"
+    "seed_version": "2026-12-18",
+    "company_count": 15
   },
   "companies": [
-    {"slug": "cisco", "name": "Cisco", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "hilton", "name": "Hilton", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "salesforce", "name": "Salesforce", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "american express", "name": "American Express", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "nvidia", "name": "NVIDIA", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "marriott international", "name": "Marriott International", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "accenture", "name": "Accenture", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "adobe", "name": "Adobe", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "deloitte", "name": "Deloitte", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "target", "name": "Target", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "atlassian", "name": "Atlassian", "recognition": "gptw_certified", "list": "Great Place to Work-Certified", "source": "https://www.greatplacetowork.com/certified-company"},
-    {"slug": "hubspot", "name": "HubSpot", "recognition": "gptw_certified", "list": "Great Place to Work-Certified", "source": "https://www.greatplacetowork.com/certified-company"},
-    {"slug": "workday", "name": "Workday", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"},
-    {"slug": "docusign", "name": "DocuSign", "recognition": "gptw_certified", "list": "Great Place to Work-Certified", "source": "https://www.greatplacetowork.com/certified-company"},
-    {"slug": "intuit", "name": "Intuit", "recognition": "fortune_best", "list": "Fortune 100 Best Companies to Work For", "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"}
+    {
+      "slug": "accenture",
+      "name": "Accenture",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "adobe",
+      "name": "Adobe",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "american express",
+      "name": "American Express",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "atlassian",
+      "name": "Atlassian",
+      "recognitions": [
+        {
+          "kind": "gptw_certified",
+          "list": "Great Place to Work-Certified",
+          "source": "https://www.greatplacetowork.com/certified-company"
+        }
+      ]
+    },
+    {
+      "slug": "cisco",
+      "name": "Cisco",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "deloitte",
+      "name": "Deloitte",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "docusign",
+      "name": "DocuSign",
+      "recognitions": [
+        {
+          "kind": "gptw_certified",
+          "list": "Great Place to Work-Certified",
+          "source": "https://www.greatplacetowork.com/certified-company"
+        }
+      ]
+    },
+    {
+      "slug": "hilton",
+      "name": "Hilton",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "hubspot",
+      "name": "HubSpot",
+      "recognitions": [
+        {
+          "kind": "gptw_certified",
+          "list": "Great Place to Work-Certified",
+          "source": "https://www.greatplacetowork.com/certified-company"
+        }
+      ]
+    },
+    {
+      "slug": "intuit",
+      "name": "Intuit",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "marriott international",
+      "name": "Marriott International",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "nvidia",
+      "name": "NVIDIA",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "salesforce",
+      "name": "Salesforce",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "target",
+      "name": "Target",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    },
+    {
+      "slug": "workday",
+      "name": "Workday",
+      "recognitions": [
+        {
+          "kind": "fortune_best",
+          "list": "Fortune 100 Best Companies to Work For",
+          "source": "https://www.greatplacetowork.com/best-workplaces/100-best/2025"
+        }
+      ]
+    }
   ]
 }

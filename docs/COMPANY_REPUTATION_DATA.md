@@ -133,8 +133,20 @@ false precision.
     off). The free badge rides on job cards via `trust_block` (pure in-memory lookup — safe on
     the matches list); `GET /companies/{company}/reputation` serves the full report. The Google
     proxy needs `JOBSEARCH_PLACES_API_KEY` and is only fetched on the detail endpoint.
-  - ⏳ **Still to add:** a real ingest pipeline for the full GPTW Certified directory + current
-    Fortune lists, and the UI badge component.
+  - ✅ **Ingest pipeline shipped:** `engines/verification/reputation_ingest.py` builds the seed
+    from public GPTW/Fortune lists — CSV/JSON drop-ins (the maintainable path) plus a best-effort
+    schema.org JSON-LD `ItemList` extractor for a saved public list page (no scraping of
+    paywalled sources). Merges + dedups into the existing seed, drops any row missing a company
+    name or a source url (nothing uncited ships), and writes the canonical
+    `data/reputation_seed.json` (now v2: per-company `recognitions[]`, so a company can be on
+    several lists). CLI: `python -m jobsearch.engines.verification.reputation_ingest
+    --from-csv <file> --out src/jobsearch/data/reputation_seed.json --merge`.
+  - ✅ **UI badge shipped + verified live** (Readdy P381): "Verified employer" shield with a
+    source popover (SEC EDGAR / GLEIF LEI), "good place to work" badge, and an amber "Verify
+    before applying" caution.
+  - ⏳ **Operator step (data, not code):** run the pipeline with the real downloaded GPTW
+    Certified directory + current Fortune Best Workplaces lists to grow the ~15-company sample
+    into full coverage.
 - **Phase 3 — Optional licensed depth:** a paid/licensed review feed (Glassdoor/Indeed
   enterprise, Comparably, or a licensed aggregator) for true culture/pay ratings — **only** if
   the business case justifies the fee. **No scraping.**
