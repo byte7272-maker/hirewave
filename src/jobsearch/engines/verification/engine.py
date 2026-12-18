@@ -62,6 +62,7 @@ _PURE_SIGNALS: list[Callable[[JobPosting], Optional[sig.SignalHit]]] = [
     sig.urgency_signal,
     sig.excessive_promises_signal,
     sig.off_platform_contact_signal,
+    sig.personal_email_recruiter_signal,
     sig.vague_requirements_signal,
     sig.salary_plausibility_signal,
 ]

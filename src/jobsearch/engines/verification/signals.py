@@ -40,6 +40,14 @@ _OFF_PLATFORM_PATTERNS = [
     r"\bsend .{0,20}(resume|cv) to .{0,30}@(gmail|yahoo|hotmail|outlook)\.",
 ]
 
+#: Free/consumer webmail providers. A posting whose application email is on one of these — rather
+#: than a corporate domain — is a classic scam tell (a real employer uses its own domain).
+_FREE_MAIL_DOMAINS = frozenset({
+    "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "hotmail.com", "outlook.com",
+    "live.com", "msn.com", "aol.com", "icloud.com", "me.com", "mac.com", "proton.me",
+    "protonmail.com", "gmx.com", "mail.com", "zoho.com", "yandex.com", "pm.me", "tutanota.com",
+})
+
 
 @dataclass
 class SignalHit:
@@ -80,6 +88,46 @@ def off_platform_contact_signal(job: JobPosting) -> Optional[SignalHit]:
             VerificationFlag.CONTACT_OFF_PLATFORM,
             penalty=30,
             detail="Posting pushes contact to personal email / messaging apps",
+        )
+    return None
+
+
+def _email_domain(addr: str) -> str:
+    addr = (addr or "").strip().lower()
+    if "@" not in addr:
+        return ""
+    return addr.rsplit("@", 1)[-1].strip().removeprefix("www.")
+
+
+def _domains_related(a: str, b: str) -> bool:
+    """True when two domains are the same or one is a subdomain of the other (e.g. the company
+    is ``acme.com`` and applications go to ``jobs.acme.com`` or ``careers.acme.com``)."""
+    if not a or not b:
+        return False
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
+
+
+def personal_email_recruiter_signal(job: JobPosting) -> Optional[SignalHit]:
+    """Fire when the posting's structured ``application_email`` is a free/personal webmail
+    address, or its domain doesn't match the company's — both classic job-scam tells. Inspects
+    the structured field (not the description, which :func:`off_platform_contact_signal` covers),
+    so a legitimate corporate address (or a sub/parent domain of it) never fires."""
+    domain = _email_domain(job.application_email)
+    if not domain:
+        return None
+    if domain in _FREE_MAIL_DOMAINS:
+        return SignalHit(
+            VerificationFlag.PERSONAL_EMAIL_RECRUITER,
+            penalty=25,
+            detail=f"Applications go to a free personal email ({domain}), not a company address",
+        )
+    company_domain = (job.company_domain or "").strip().lower().removeprefix("www.")
+    if company_domain and not _domains_related(domain, company_domain):
+        return SignalHit(
+            VerificationFlag.PERSONAL_EMAIL_RECRUITER,
+            penalty=15,
+            detail=(f"Application email domain ({domain}) doesn't match the company domain "
+                    f"({company_domain})"),
         )
     return None
 

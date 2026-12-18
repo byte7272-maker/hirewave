@@ -107,8 +107,16 @@ false precision.
     `registry_checks_enabled` setting (`JOBSEARCH_REGISTRY_CHECKS`, default **off**). Bulk
     ingestion and matches-list ranking stay cache-only (no verify storm); registry failures are
     soft. Read-only `GET /companies/{company}/registry` surfaces the cached facts.
-  - ⏳ **Still to add:** email-domain (free-mail sender) check, DOL/OSHA violation lookup,
-    and a UI "Verified" badge that reads `details["registry"]`.
+  - ✅ **Added:** the `personal_email_recruiter` signal — inspects the structured
+    `application_email` against the company domain; a free webmail address (gmail/yahoo/…, −25)
+    or a domain mismatch (−15) fires the flag. A corporate address or a sub/parent domain of the
+    company's never fires.
+  - ⏳ **Deliberately deferred — DOL/OSHA "bad-employer" lookup:** OSHA/WHD records key on
+    *establishment* name, not the hiring legal entity, so fuzzy name-matching risks labeling a
+    real employer a violator on a false match — a defamation/honesty hazard. Needs a
+    confidence-gated matcher (LEI/EIN anchor, address corroboration) before it can auto-flag;
+    not a rushed spike.
+  - ⏳ **Still to add:** a UI "Verified" badge that reads `details["registry"]`.
 - **Phase 2 — Free positive reputation:** ingest the **GPTW certified list** + Fortune
   Best Workplaces; add **Google Places rating** as a low-weight proxy. Ship a confidence-labeled
   "good place to work" badge on matches.

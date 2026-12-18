@@ -329,6 +329,7 @@ class VerificationFlag(str, Enum):
     EXCESSIVE_PROMISES = "excessive_promises"
     KNOWN_SCAM_SOURCE = "known_scam_source"
     CONTACT_OFF_PLATFORM = "contact_off_platform"
+    PERSONAL_EMAIL_RECRUITER = "personal_email_recruiter"
 
 
 class VerificationResult(DomainModel):
