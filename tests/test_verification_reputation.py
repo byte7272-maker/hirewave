@@ -120,3 +120,37 @@ def test_trust_block_no_badge_for_unrecognized_company():
     job = JobPosting(title="Engineer", company="Nobody Startup LLC", url="https://x")
     block = trust_block(_rep_state(True), job)
     assert "reputation" not in block
+
+
+# --- consolidated Protect object (the UI badge contract) --------------------
+
+def test_protect_block_assembles_legitimacy_reputation_and_authenticity():
+    from jobsearch.api.routers.jobs import _protect_block
+    from jobsearch.models import VerificationResult
+    from jobsearch.models.job import VerificationFlag
+
+    v = VerificationResult(
+        job_posting_id="job_1", authenticity_score=92,
+        flags=[VerificationFlag.YOUNG_DOMAIN],
+        details={"registry": {"confirmed_entity": True, "is_public_filer": True,
+                              "domain_age_days": 4000,
+                              "sec": {"ticker": "AAPL"}, "entity": {"confirmed": True},
+                              "sources": [{"label": "SEC EDGAR", "url": "https://sec.gov/x"}]}})
+    rep_badge = {"kind": "great_place", "confidence": "verified", "label": "Recognized"}
+    p = _protect_block(v, rep_badge)
+    assert p["legitimacy"]["verified"] is True and p["legitimacy"]["ticker"] == "AAPL"
+    assert p["legitimacy"]["sources"][0]["label"] == "SEC EDGAR"
+    assert p["reputation"]["kind"] == "great_place"
+    assert p["authenticity"] == {"score": 92, "action": "show", "concerns": ["young_domain"]}
+
+
+def test_protect_block_omits_absent_parts():
+    from jobsearch.api.routers.jobs import _protect_block
+    from jobsearch.models import VerificationResult
+
+    # verification present but no registry enrichment, no reputation → only authenticity
+    v = VerificationResult(job_posting_id="job_2", authenticity_score=80, details={})
+    p = _protect_block(v, None)
+    assert set(p.keys()) == {"authenticity"}
+    # nothing at all → empty (trust_block then omits the key)
+    assert _protect_block(None, None) == {}

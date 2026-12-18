@@ -83,6 +83,41 @@ def _visible(state: StateDep, job: JobPosting) -> bool:
     return True
 
 
+def _protect_block(v, rep_badge) -> dict:
+    """Assemble the card-facing Jobully Protect object from a VerificationResult + a reputation
+    badge. Pure/presentational — no I/O. Shape (every key optional):
+
+        {
+          "legitimacy": {verified, public_filer, ticker, registered_entity,
+                         domain_age_days, sources:[{label,url}]},   # registry-confirmed facts
+          "reputation": {kind, confidence, label, detail, source},  # good-place-to-work badge
+          "authenticity": {score, action: show|warn|hidden, concerns:[flag,...]},
+        }
+    """
+    protect: dict = {}
+    reg = (v.details or {}).get("registry") if v is not None else None
+    if isinstance(reg, dict) and (reg.get("confirmed_entity") or reg.get("domain_age_days") is not None):
+        sec = reg.get("sec", {}) or {}
+        entity = reg.get("entity", {}) or {}
+        protect["legitimacy"] = {
+            "verified": bool(reg.get("confirmed_entity")),
+            "public_filer": bool(reg.get("is_public_filer")),
+            "ticker": str(sec.get("ticker", "")),
+            "registered_entity": bool(entity.get("confirmed")),
+            "domain_age_days": reg.get("domain_age_days"),
+            "sources": reg.get("sources", []),
+        }
+    if rep_badge:
+        protect["reputation"] = rep_badge
+    if v is not None:
+        protect["authenticity"] = {
+            "score": v.authenticity_score,
+            "action": v.display_action,
+            "concerns": [f.value for f in v.flags],
+        }
+    return protect
+
+
 def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float = 0.0,
                 ensure_verified: bool = False) -> dict:
     """The one assembly of the on-card trust signals, so every surface that renders a job
@@ -116,12 +151,22 @@ def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float 
     # Phase-2 "good place to work" badge from the FREE recognition seed — a pure in-memory
     # lookup (no network), so it's safe on the matches list. The Google-rating proxy is NOT
     # consulted here (that's lazy/keyed, only on the /reputation detail endpoint).
+    rep_badge = None
     if getattr(state.settings, "reputation_checks_enabled", False) and job.company:
         from jobsearch.engines.verification.reputation import ReputationReport, recognitions_for
 
         recs = recognitions_for(job.company)
         if recs:
-            block["reputation"] = ReputationReport(name=job.company, recognitions=recs).badge
+            rep_badge = ReputationReport(name=job.company, recognitions=recs).badge
+            block["reputation"] = rep_badge
+
+    # The consolidated "Jobully Protect" object: ONE place the card renders its trust badges
+    # from (legitimacy + good-place-to-work + the fraud verdict), so the UI never has to dig
+    # through raw verification details. Each part is present only when there's something to show;
+    # legitimacy appears on detail views (and cached thereafter), reputation whenever recognized.
+    protect = _protect_block(v, rep_badge)
+    if protect:
+        block["protect"] = protect
 
     if match is not None:
         rd = readiness_score(match, job, evidence_strength=evidence_strength)

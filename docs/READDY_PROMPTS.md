@@ -11104,3 +11104,76 @@ pre-populated reason; the reason also teaches the ranker.
 - Every match card has an unobtrusive "Not a fit" control; using it shows the reason chips, removes the
   card, and offers Undo.
 - Reasons come from `dismiss-reasons` (not hard-coded); removal persists across reloads; Undo restores.
+
+---
+
+## P381 — Jobully Protect badge on job cards (legitimacy + good-place-to-work + fraud verdict)
+
+**Why:** Protect is our differentiator, but none of it is visible yet. The backend now attaches a
+single **`protect`** object to every job card's trust block (and richer detail endpoints exist). Surface
+it as a small, trustworthy badge — honest and confidence-labeled, never alarmist.
+
+**Data — the card already carries it.** Each job in `/api/v1/jobs/matches` (and single-job views) has a
+trust block that now includes an optional **`protect`** object. Every field is OPTIONAL — render only
+what's present, show NOTHING when a part is absent (absence means "we couldn't confirm", NOT "bad" — no
+red "unverified" scarlet letter on unknown employers):
+
+```jsonc
+"protect": {
+  "legitimacy": {                 // present on a job's DETAIL view (lazy); may be absent in the list
+    "verified": true,             // a registry-confirmed real employer
+    "public_filer": true,         // found in SEC EDGAR
+    "ticker": "AAPL",
+    "registered_entity": true,    // active GLEIF legal entity
+    "domain_age_days": 4000,
+    "sources": [{"label":"SEC EDGAR","url":"https://..."}]
+  },
+  "reputation": {                 // "good place to work" badge, or absent
+    "kind": "great_place",        // great_place (high conf) | well_rated (low-conf proxy)
+    "confidence": "verified",     // verified | proxy
+    "label": "Recognized good place to work — Fortune 100 Best Companies to Work For",
+    "detail": "Public employer recognition (Great Place to Work / Fortune). A positive signal, not a guarantee.",
+    "source": "https://..."
+  },
+  "authenticity": {               // the fraud verdict (almost always present)
+    "score": 92,
+    "action": "show",             // show | warn | hidden
+    "concerns": ["young_domain"]  // flag codes when any fired
+  }
+}
+```
+Detail endpoints for an expanded panel / "why": `GET /api/v1/companies/{company}/registry` and
+`GET /api/v1/companies/{company}/reputation` (pass `?job_id=` to resolve the company from a focused match).
+
+**UI — three badge types, one compact row on the card (Jobully blue/navy/teal, shield iconography):**
+1. **Verified employer** — when `protect.legitimacy.verified` is true. A small navy/teal shield-check pill
+   reading **"Verified employer"**. Tap/hover → a tiny popover listing what was confirmed ("SEC filer ·
+   AAPL", "Registered entity", "Domain registered 10+ yrs ago") with the source links. This is the
+   headline Protect badge.
+2. **Great place to work** — when `protect.reputation` exists. For `kind:"great_place"` a positive teal
+   badge with the `label`; for `kind:"well_rated"` use a MUTED style and keep the "location reviews, not
+   employee sentiment" caveat from `detail` (never present the proxy as culture data). Always show the
+   source on tap.
+3. **Caution** — when `authenticity.action` is `warn` (or `concerns` is non-empty). A low-key AMBER
+   "Verify before applying" chip whose popover lists the `concerns` in plain language (e.g.
+   `personal_email_recruiter` → "Applications go to a personal email, not a company address"). This is a
+   fraud signal and must read as separate from the reputation badge. `action:"hidden"` items are already
+   filtered from matches; on a direct link to one, show a prominent warning banner instead of a chip.
+
+**Rules:**
+- Treat the whole `protect` object and every sub-field as optional; a card with none of it shows no Protect
+  row at all (no placeholders, no empty shields).
+- "Verified employer" appears ONLY when `legitimacy.verified` is true — never infer it from the company
+  name or a high score.
+- Keep it compact on the matches list (just the pills); the full source/why popovers belong on the
+  single-job detail view. On detail, you may call the `/registry` and `/reputation` endpoints to show the
+  expanded Protect panel with all sources.
+- Confidence must show: `great_place` reads as a recognition, `well_rated` as a muted public-rating proxy.
+
+### Acceptance
+- A job from a confirmed employer shows a "Verified employer" shield pill with a source-backed popover.
+- A recognized company (e.g. Cisco, Salesforce) shows a "good place to work" badge citing the list; an
+  unrecognized one shows nothing (no negative).
+- A posting with `action:"warn"`/concerns shows an amber "Verify before applying" chip listing the
+  concerns in plain language, visually distinct from the reputation badge.
+- Cards with no `protect` data render exactly as before — no empty badges, no "unverified" labels.
