@@ -112,6 +112,21 @@ false precision.
 - **Phase 2 — Free positive reputation:** ingest the **GPTW certified list** + Fortune
   Best Workplaces; add **Google Places rating** as a low-weight proxy. Ship a confidence-labeled
   "good place to work" badge on matches.
+  - ✅ **Shipped (spike):** `engines/verification/reputation.py` + `data/reputation_seed.json`
+    (a curated GPTW/Fortune recognition seed matched by slug — production replaces it with a
+    full public-list ingest). `check_company_reputation()` combines the free recognition badge
+    with an **optional**, keyed **Google Places rating proxy** (low-confidence, clearly labeled
+    as location reviews, **not** employee sentiment). Cached per company/day on the A5 profile
+    (`snapshot["reputation"]`).
+  - ✅ **Badge semantics:** `great_place` (high confidence, from a real public recognition) or
+    `well_rated` (low-confidence Google proxy, ≥4.0★ & ≥20 reviews). **Absence → no badge**,
+    never a negative.
+  - ✅ **Wired (gated):** `reputation_checks_enabled` (`JOBSEARCH_REPUTATION_CHECKS`, default
+    off). The free badge rides on job cards via `trust_block` (pure in-memory lookup — safe on
+    the matches list); `GET /companies/{company}/reputation` serves the full report. The Google
+    proxy needs `JOBSEARCH_PLACES_API_KEY` and is only fetched on the detail endpoint.
+  - ⏳ **Still to add:** a real ingest pipeline for the full GPTW Certified directory + current
+    Fortune lists, and the UI badge component.
 - **Phase 3 — Optional licensed depth:** a paid/licensed review feed (Glassdoor/Indeed
   enterprise, Comparably, or a licensed aggregator) for true culture/pay ratings — **only** if
   the business case justifies the fee. **No scraping.**

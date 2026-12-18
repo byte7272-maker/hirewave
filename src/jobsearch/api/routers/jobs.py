@@ -113,6 +113,16 @@ def trust_block(state, job: JobPosting, match=None, *, evidence_strength: float 
             "checked_at": fr.checked_at.isoformat() if fr.checked_at else None,
         },
     }
+    # Phase-2 "good place to work" badge from the FREE recognition seed — a pure in-memory
+    # lookup (no network), so it's safe on the matches list. The Google-rating proxy is NOT
+    # consulted here (that's lazy/keyed, only on the /reputation detail endpoint).
+    if getattr(state.settings, "reputation_checks_enabled", False) and job.company:
+        from jobsearch.engines.verification.reputation import ReputationReport, recognitions_for
+
+        recs = recognitions_for(job.company)
+        if recs:
+            block["reputation"] = ReputationReport(name=job.company, recognitions=recs).badge
+
     if match is not None:
         rd = readiness_score(match, job, evidence_strength=evidence_strength)
         rec = recommend(match.score, rd.score, tr.score, trust_confidence=tr.confidence)

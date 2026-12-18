@@ -14,14 +14,16 @@ from jobsearch.models.user import (
 
 
 @pytest.fixture(autouse=True)
-def _clear_sec_cache():
-    """The SEC tickers map is cached process-wide; reset it around every test so a canned
-    payload from one test never leaks into another."""
-    from jobsearch.engines.verification import clear_sec_cache
+def _clear_registry_caches():
+    """The SEC tickers map and the reputation seed are cached process-wide; reset both around
+    every test so a canned payload from one test never leaks into another."""
+    from jobsearch.engines.verification import clear_sec_cache, clear_seed_cache
 
     clear_sec_cache()
+    clear_seed_cache()
     yield
     clear_sec_cache()
+    clear_seed_cache()
 
 
 @pytest.fixture

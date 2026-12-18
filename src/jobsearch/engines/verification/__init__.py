@@ -16,6 +16,16 @@ from jobsearch.engines.verification.registry import (
     gleif_lei_lookup,
     sec_edgar_lookup,
 )
+from jobsearch.engines.verification.reputation import (
+    PublicRating,
+    Recognition,
+    ReputationReport,
+    check_company_reputation,
+    clear_seed_cache,
+    get_or_check_reputation,
+    google_place_rating,
+    recognitions_for,
+)
 from jobsearch.engines.verification.signals import SignalHit
 
 __all__ = [
@@ -32,4 +42,12 @@ __all__ = [
     "get_or_check_registry",
     "gleif_lei_lookup",
     "sec_edgar_lookup",
+    "PublicRating",
+    "Recognition",
+    "ReputationReport",
+    "check_company_reputation",
+    "clear_seed_cache",
+    "get_or_check_reputation",
+    "google_place_rating",
+    "recognitions_for",
 ]

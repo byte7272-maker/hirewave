@@ -418,6 +418,20 @@ class Settings(BaseSettings):
     registry_checks_enabled: bool = Field(
         default=False, validation_alias="JOBSEARCH_REGISTRY_CHECKS"
     )
+    #: Jobully Protect — Phase-2 free "good place to work" POSITIVE signals (Great Place to Work
+    #: / Fortune Best Workplaces recognition seed, + an optional Google Places rating proxy).
+    #: When on, the free recognition badge is included on job cards (a pure in-memory lookup, so
+    #: safe on the matches list) and the ``/companies/{company}/reputation`` endpoint is served.
+    #: Off by default. Absence of a recognition means "not found", never "bad".
+    reputation_checks_enabled: bool = Field(
+        default=False, validation_alias="JOBSEARCH_REPUTATION_CHECKS"
+    )
+    #: Optional Google Places API key. Without it the reputation feature still works from the
+    #: free recognition seed; with it, a low-confidence public-rating proxy is added (lazy, on a
+    #: detail view only — never fetched while ranking a matches list).
+    reputation_places_api_key: str = Field(
+        default="", validation_alias="JOBSEARCH_PLACES_API_KEY"
+    )
 
     # --- Dedicated job mailbox (best-privacy: a mailbox that holds ONLY job mail) ---
     # Scanned over IMAP for job email of every kind (alerts, applications, recruiters,

@@ -93,3 +93,25 @@ def test_registry_endpoint_serves_cached_facts():
     out = c.get("/api/v1/companies/Apple Inc./registry", headers=h).json()
     assert out["is_public_filer"] is True and out["confirmed_entity"] is True
     assert out["registry"]["sec"]["ticker"] == "AAPL"
+
+
+def test_reputation_endpoint_gated_off_by_default():
+    c, _ = _client()
+    h = _register(c)
+    assert c.get("/api/v1/companies/Cisco/reputation", headers=h).status_code == 404
+
+
+def test_reputation_endpoint_serves_free_recognition_badge():
+    from jobsearch.config import Settings
+    from jobsearch.api.state import AppState
+    from jobsearch.engines.integration import MockTokenExchanger
+
+    state = AppState(
+        settings=Settings(llm_provider="mock", embedding_provider="mock",
+                          reputation_checks_enabled=True),
+        exchanger=MockTokenExchanger())
+    c = TestClient(create_app(state=state))
+    h = _register(c)
+    out = c.get("/api/v1/companies/Cisco/reputation", headers=h).json()
+    assert out["badge"]["kind"] == "great_place"
+    assert out["reputation"]["on_best_list"] is True

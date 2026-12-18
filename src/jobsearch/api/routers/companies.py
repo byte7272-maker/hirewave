@@ -108,3 +108,32 @@ def company_registry(
         "is_public_filer": report.is_public_filer,
         "registry": report.to_dict(),
     }
+
+
+@router.get("/{company}/reputation")
+def company_reputation(
+    company: str, user: CurrentUser, state: StateDep,
+    job_id: str = Query("", description="resolve the company from this focused match when `company` is a placeholder"),
+) -> dict:
+    """Phase-2 Jobully Protect — free "good place to work" POSITIVE signals.
+
+    Great Place to Work / Fortune recognition (from the free seed) plus, when a Google Places
+    key is configured, a low-confidence public-rating proxy. A may-tier public-data read, cached
+    once per company per day on the A5 profile. Absence of a recognition means "not found",
+    never "bad"."""
+    from jobsearch.engines.verification.reputation import get_or_check_reputation
+
+    if not state.settings.reputation_checks_enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "reputation checks are not enabled")
+
+    name = (company or "").strip()
+    if name.lower() in _FOCUSED:
+        job = state.jobs.get(job_id) if job_id else None
+        name = (job.company if job is not None else "").strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "no company to look up")
+
+    report = get_or_check_reputation(
+        state.companies, name, places_key=state.settings.reputation_places_api_key
+    )
+    return {"company": name, "badge": report.badge, "reputation": report.to_dict()}
