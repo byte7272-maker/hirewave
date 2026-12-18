@@ -1,4 +1,5 @@
 from jobsearch.engines.generation import GenerationEngine, Tone, extract_keywords
+from jobsearch.engines.generation.ats import requirement_coverage, requirement_keywords
 
 
 def test_extract_keywords_finds_tech_terms():
@@ -6,6 +7,37 @@ def test_extract_keywords_finds_tech_terms():
     assert "python" in kws
     assert "fastapi" in kws
     assert "postgresql" in kws
+
+
+def test_requirement_keywords_keeps_short_reqs_verbatim_and_mines_sentences():
+    reqs = [
+        "Python",                                                   # keyword-sized -> verbatim
+        "Rust",
+        "5+ years of experience with Python and Kubernetes",        # sentence -> concrete skills
+        "Ability to thrive in a fast-paced environment",            # soft -> no hard keyword
+    ]
+    kws = requirement_keywords(reqs)
+    assert "Python" in kws and "Rust" in kws                        # verbatim short reqs kept
+    assert "Kubernetes" in kws                                      # mined from the sentence
+    assert kws.count("Python") == 1                                 # de-duped (sentence + short)
+    # the soft requirement contributes nothing matchable
+    assert not any("thrive" in k.lower() or "fast-paced" in k.lower() for k in kws)
+
+
+def test_requirement_coverage_scores_sentence_requirements():
+    resume = "- Led backend services in Python\n- Shipped on Kubernetes clusters"
+    # a whole-sentence requirement used to score ~0 (never a substring); now it's skill-matched
+    cov, missing = requirement_coverage(
+        resume, ["5+ years building Python services on Kubernetes", "Rust"])
+    assert cov > 0                                                  # Python + Kubernetes credited
+    assert "Rust" in missing                                        # the genuinely-absent skill
+    # case-insensitive match but display casing preserved in `missing`
+    assert "python" not in [m.lower() for m in missing]
+
+
+def test_requirement_coverage_empty_when_no_concrete_requirements():
+    assert requirement_coverage("anything", []) == (100.0, [])
+    assert requirement_coverage("anything", ["Strong communication and teamwork abilities"])[0] == 100.0
 
 
 def test_generate_resume_is_tailored_and_scored(profile, matching_job):

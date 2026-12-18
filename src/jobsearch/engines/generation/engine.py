@@ -13,7 +13,13 @@ from __future__ import annotations
 from enum import Enum
 from typing import Optional
 
-from jobsearch.engines.generation.ats import ats_score, extract_keywords, missing_keywords
+from jobsearch.engines.generation.ats import (
+    ats_score,
+    extract_keywords,
+    missing_keywords,
+    requirement_coverage,
+    requirement_keywords,
+)
 from jobsearch.llm import LLMProvider, build_llm
 from jobsearch.models import CoverLetter, JobPosting, Resume, ResumeFormat, UserProfile
 from jobsearch.models.document import ResumeContent
@@ -78,19 +84,20 @@ class GenerationEngine:
         )
         resume.rendered_text = self.render_resume_text(resume, profile)
 
-        # ATS scoring: real trackers weight the explicit requirements most, so
-        # blend requirement coverage (70%) with broader description-keyword
-        # coverage (30%). With no stated requirements, fall back to keywords.
-        req_keywords = [r.lower() for r in job.requirements if r.strip()]
+        # ATS scoring: real trackers weight the explicit requirements most, so blend requirement
+        # coverage (70%) with broader description-keyword coverage (30%). Requirements are matched
+        # on their salient skill keywords (not whole-sentence containment, which never matches and
+        # tanked the score). With no stated requirements, fall back to description keywords.
+        req_keywords = requirement_keywords(job.requirements)
         rendered_lower = resume.rendered_text.lower()
         if req_keywords:
-            req_cov = ats_score(resume.rendered_text, req_keywords)
+            req_cov, _ = requirement_coverage(resume.rendered_text, job.requirements)
             desc_cov = ats_score(resume.rendered_text, job_keywords)
             resume.ats_score = round(0.7 * req_cov + 0.3 * desc_cov, 1)
         else:
             resume.ats_score = ats_score(resume.rendered_text, job_keywords)
 
-        all_keywords = list(dict.fromkeys(req_keywords + job_keywords))
+        all_keywords = list(dict.fromkeys([k.lower() for k in req_keywords] + job_keywords))
         content.keywords_injected = [kw for kw in all_keywords if kw in rendered_lower]
         resume.generated_content = content
         return resume

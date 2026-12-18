@@ -94,3 +94,56 @@ def ats_score(resume_text: str, job_keywords: list[str]) -> float:
     hay = _normalize(resume_text)
     covered = sum(1 for kw in job_keywords if _covered(kw, hay))
     return round(100.0 * covered / len(job_keywords), 1)
+
+
+def requirement_keywords(requirements: Iterable[str]) -> list[str]:
+    """Turn a requirements list into the salient keywords to score coverage against.
+
+    A requirement is often a whole SENTENCE ("5+ years of experience with Python and
+    distributed systems"), which never substring-matches a résumé — so scoring the raw string
+    tanks coverage and surfaces sentences as "missing keywords". Instead:
+
+    * a short, keyword-sized requirement (<=3 words — e.g. a mined skill or a terse "Python")
+      is kept verbatim, preserving the existing contract and its casing;
+    * a longer sentence is reduced to the **concrete skills** it names, via the curated skill
+      lexicon (so "Python", "distributed systems" are kept and "5+ years of experience with"
+      filler is dropped); a sentence that names no concrete skill is a soft requirement and
+      contributes no hard keyword.
+
+    De-duplicated case-insensitively, first-seen order and casing preserved."""
+    from jobsearch.engines.sourcing.skills import extract_skills
+
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(kw: str) -> None:
+        k = (kw or "").strip()
+        if k and k.lower() not in seen:
+            seen.add(k.lower())
+            out.append(k)
+
+    for req in requirements or []:
+        req = (req or "").strip()
+        if not req:
+            continue
+        if len(req.split()) <= 3:
+            _add(req)
+        else:
+            for skill in extract_skills(req):
+                _add(skill)
+    return out
+
+
+def requirement_coverage(resume_text: str, requirements: Iterable[str]) -> tuple[float, list[str]]:
+    """(coverage %, missing keywords) of a résumé against a job's requirements, matched on the
+    salient keywords from :func:`requirement_keywords` rather than whole-sentence containment.
+    No concrete requirement keywords → fully covered (nothing hard to miss)."""
+    kws = requirement_keywords(requirements)
+    if not kws:
+        return 100.0, []
+    hay = _normalize(resume_text)
+    # match case-insensitively (kws keep their display casing, e.g. "Python"); report the
+    # missing ones with that original casing.
+    missing = [kw for kw in kws if not _covered(kw.lower(), hay)]
+    covered = len(kws) - len(missing)
+    return round(100.0 * covered / len(kws), 1), missing

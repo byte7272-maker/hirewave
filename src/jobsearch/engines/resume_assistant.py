@@ -826,11 +826,14 @@ class ResumeAssistant:
         weak_hits = [w for w in _WEAK if w in lower]
         has_action = any(v in lower for v in _STRONG_HINT)
 
+        # Missing requirements, matched on their salient skill keywords — a raw requirement is
+        # often a whole sentence that never substring-matches a résumé, which produced noisy,
+        # non-actionable "missing" items and dragged the keyword score. See ats.requirement_coverage.
         missing_keywords: list[str] = []
         if job and job.requirements:
-            for req in job.requirements:
-                if req.lower() not in lower:
-                    missing_keywords.append(req)
+            from jobsearch.engines.generation.ats import requirement_coverage
+
+            _, missing_keywords = requirement_coverage(text, job.requirements)
 
         suggestions: list[ResumeSuggestion] = []
         strengths: list[str] = []
