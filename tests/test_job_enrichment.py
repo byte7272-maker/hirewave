@@ -17,6 +17,8 @@ from jobsearch.engines.sourcing.skills import (
     detect_years_experience,
     enrich_requirements,
     extract_skills,
+    is_hands_on_skill,
+    is_leadership_title,
 )
 from jobsearch.models import JobPosting
 from jobsearch.models.common import utcnow
@@ -54,6 +56,26 @@ def test_detect_job_metadata():
     bens = detect_benefits(text)
     for b in ("Medical", "Dental", "401(k)", "Remote", "Equity"):
         assert b in bens
+
+
+def test_is_hands_on_skill_classifies_practitioner_vs_strategic():
+    # hands-on practitioner skills (lexicon or display form)
+    for s in ("React", "Docker", "SQL", "html", "Kubernetes", "REST", "node.js"):
+        assert is_hands_on_skill(s), s
+    # strategic/platform/process skills are NOT hands-on
+    for s in ("AWS", "Agile", "Cybersecurity", "Service Delivery", "Budget Management",
+              "Machine Learning", "Stakeholder Management"):
+        assert not is_hands_on_skill(s), s
+
+
+def test_is_leadership_title():
+    for t in ("Senior Director, Implementation Services", "VP of Engineering",
+              "Chief Technology Officer", "Head of Support", "Principal Architect",
+              "CTO", "Managing Director"):
+        assert is_leadership_title(t), t
+    for t in ("Backend Engineer", "Senior Software Engineer", "Data Analyst",
+              "Vector Database Engineer", "Team Lead", ""):   # 'cto' must not match 'Vector'
+        assert not is_leadership_title(t), t
 
 
 def test_metadata_populated_on_ingested_job():

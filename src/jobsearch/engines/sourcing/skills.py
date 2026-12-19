@@ -58,6 +58,61 @@ def _display(skill: str) -> str:
     return _DISPLAY.get(skill, skill.title())
 
 
+# Hands-on practitioner skills: specific programming languages, frameworks, and
+# low-level tools. These are credible up-skilling targets for an individual
+# contributor, but noise as "skills to build" for a leadership-level
+# professional — a Director or VP does not develop into React or Docker. Used to
+# keep the profile tune-up's "worth building" gaps seniority-appropriate. Note we
+# deliberately EXCLUDE strategic/platform literacy (AWS/Azure/GCP, machine
+# learning, data warehouse) and methodology/domain skills (Agile, project
+# management, cybersecurity, service delivery), which stay relevant at every
+# level.
+_HANDS_ON_SKILLS = {
+    # languages
+    "python", "java", "javascript", "typescript", "golang", "go", "rust", "c++",
+    "c#", "ruby", "php", "scala", "kotlin", "swift", "sql", "bash",
+    # web / frameworks
+    "react", "angular", "vue", "node.js", "node", "django", "flask", "fastapi",
+    "spring", "rails", ".net", "express", "next.js", "graphql", "rest api", "rest",
+    "html", "css",
+    # data / ml tooling (the hands-on tools, not the concepts)
+    "tensorflow", "pytorch", "pandas", "numpy", "spark", "hadoop", "kafka",
+    "airflow", "etl", "dbt", "bigquery", "redshift", "tableau", "power bi", "looker",
+    # cloud / devops tooling (not the cloud platforms themselves)
+    "kubernetes", "docker", "terraform", "ansible", "jenkins", "ci/cd", "git",
+    "microservices", "serverless",
+    # databases
+    "postgresql", "postgres", "mysql", "mongodb", "redis", "elasticsearch",
+    "dynamodb", "snowflake",
+    # low-level IT tooling
+    "active directory", "vmware", "sccm", "office 365",
+}
+# Same set in display form (lowercased), so callers can test gaps that arrive as
+# display strings ("React", "SQL", "Docker").
+_HANDS_ON_DISPLAY = {_display(sk).lower() for sk in _HANDS_ON_SKILLS} | _HANDS_ON_SKILLS
+
+# Titles at director level and above, for which hands-on practitioner skills are
+# not credible development gaps. Acronyms are word-bounded so "cto" never matches
+# inside "vector".
+_LEADERSHIP_RE = re.compile(
+    r"\b(director|head of|vp|vice president|chief|cto|cio|ciso|ceo|cfo|coo|"
+    r"principal|partner|managing director)\b",
+    re.IGNORECASE,
+)
+
+
+def is_hands_on_skill(skill: str) -> bool:
+    """True if ``skill`` (lexicon or display form) is a hands-on practitioner
+    language/framework/tool — a credible IC up-skilling target but noise as a
+    'skill to build' for a leadership-level professional."""
+    return (skill or "").strip().lower() in _HANDS_ON_DISPLAY
+
+
+def is_leadership_title(text: str) -> bool:
+    """True if ``text`` names a director-level-or-above role."""
+    return bool(_LEADERSHIP_RE.search(text or ""))
+
+
 def extract_skills(text: str, *, limit: int = 15) -> list[str]:
     """Concrete skills present in ``text``, in lexicon order, de-duplicated."""
     low = f" {(text or '').lower()} "

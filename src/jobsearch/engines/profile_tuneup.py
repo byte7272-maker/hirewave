@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from jobsearch.engines.sourcing.skills import extract_skills
+from jobsearch.engines.sourcing.skills import extract_skills, is_hands_on_skill, is_leadership_title
 from jobsearch.models.user import UserProfile
 
 _MAX_SKILLS = 50       # LinkedIn caps the Skills section at 50
@@ -117,15 +117,23 @@ def skills_tuneup(
     lead_with = [s for s in skills_to_list if demand_lower.get(s.lower(), 0) > 0][:_MAX_LEAD]
     suggested_additions = [s for s in skills_to_list if s.lower() not in listed_lower][:_MAX_ADDITIONS]
 
-    # in-demand skills with NO evidence — develop, never paste. ranked by demand.
-    gaps = sorted(
-        (k for k in demand if k.strip() and k.strip().lower() not in evidenced_lower),
-        key=lambda k: -demand_lower.get(k.strip().lower(), 0),
-    )[:_MAX_GAPS]
-
     role = (target_role or "").strip() or (
         (profile.preferences.target_roles[0] if getattr(profile, "preferences", None)
          and profile.preferences.target_roles else "")).strip()
+    effective_title = (current_title or "").strip() or _derive_current_title(profile)
+
+    # in-demand skills with NO evidence — develop, never paste. ranked by demand.
+    gap_candidates = sorted(
+        (k for k in demand if k.strip() and k.strip().lower() not in evidenced_lower),
+        key=lambda k: -demand_lower.get(k.strip().lower(), 0),
+    )
+    # Respect seniority: for a director-level-or-above role, hands-on practitioner
+    # skills (React, Docker, SQL…) aren't credible development targets — a Director
+    # doesn't "build toward" them. Drop them so the gaps stay level-appropriate
+    # (cloud strategy, Agile, domain/process survive). ICs keep every gap.
+    if is_leadership_title(effective_title) or is_leadership_title(role):
+        gap_candidates = [g for g in gap_candidates if not is_hands_on_skill(g)]
+    gaps = gap_candidates[:_MAX_GAPS]
 
     tune = SkillsTuneup(
         target_role=role,
@@ -136,8 +144,7 @@ def skills_tuneup(
         gaps_to_develop=gaps,
         demand_source=("your current job matches" if demand else "your profile (no matches to gauge demand yet)"),
     )
-    tune.headline = _headline(profile, role, current_title or _derive_current_title(profile),
-                              lead_with, llm)
+    tune.headline = _headline(profile, role, effective_title, lead_with, llm)
     tune.about = _about(profile, role, skills_to_list, resume_text, llm)
     return tune
 

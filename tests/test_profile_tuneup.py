@@ -36,6 +36,35 @@ def test_gaps_are_separated_and_never_in_the_paste_line():
         assert gap.lower() not in t.skills_line.lower()
 
 
+def test_gaps_respect_seniority_for_leadership_roles():
+    # A director's matches surface IC coding skills (React/Docker/SQL) plus
+    # level-appropriate ones (AWS/Agile). The hands-on ones aren't credible things
+    # for a director to "build toward", so they drop out of gaps; the rest stay.
+    prof = _profile(skills=["Budget Management"])
+    demand = {"React": 9, "Docker": 8, "SQL": 7, "AWS": 6, "Agile": 5}
+    t = skills_tuneup(prof, "", demand, target_role="Senior Director, Implementation Services")
+    assert "React" not in t.gaps_to_develop and "Docker" not in t.gaps_to_develop
+    assert "SQL" not in t.gaps_to_develop
+    assert "AWS" in t.gaps_to_develop and "Agile" in t.gaps_to_develop   # strategy/process survive
+
+
+def test_leadership_detected_from_current_title_not_just_target_role():
+    # Even with an IC-sounding target role, a director job history gates gaps.
+    prof = _profile(
+        skills=["Budget Management"],
+        work_experience=[WorkExperience(company="Acme", title="VP of Engineering", end="")],
+    )
+    t = skills_tuneup(prof, "", {"React": 9, "Agile": 5}, target_role="Engineer")
+    assert "React" not in t.gaps_to_develop and "Agile" in t.gaps_to_develop
+
+
+def test_individual_contributors_keep_hands_on_gaps():
+    # An IC legitimately up-skills into React/Docker — their gaps are untouched.
+    prof = _profile(skills=["Python"])  # target role "Backend Engineer" (not leadership)
+    t = skills_tuneup(prof, "", {"React": 9, "Docker": 8})
+    assert "React" in t.gaps_to_develop and "Docker" in t.gaps_to_develop
+
+
 def test_suggested_additions_are_evidenced_but_unlisted():
     prof = _profile(skills=["Python"])
     resume = "Shipped on Kubernetes and Terraform."
