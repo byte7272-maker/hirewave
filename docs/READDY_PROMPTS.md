@@ -11249,3 +11249,56 @@ match was found; every field optional:
   amber fraud chip, always with the "verify it is the same employer" caveat and the OSHA source link.
 - A moderate-confidence match shows the positive operating-confirmed line only — no violation text.
 - When `protect.labor` is absent (most environments), the panel looks exactly as in P381 — no empty section.
+
+## P383 — Profile skills tune-up: copy/paste-ready skills, headline & About (LinkedIn)
+
+**Why:** We can't write to a user's LinkedIn (there's no profile-skills write API, and automating
+their profile would breach LinkedIn's ToS). So we help them keep it current the honest way —
+**copy/paste-ready** material tuned to their target role and the live demand across the jobs they're
+actually matching, which they paste themselves. One new endpoint already returns everything.
+
+**Data:** `GET /api/v1/users/me/skills-tuneup` (optional `?resume_id=`, `?target_role=`):
+
+```jsonc
+{
+  "target_role": "Backend Engineer",
+  "skills_to_list": ["Kubernetes","Python","Docker","Flask","Teamwork"], // ALL skills they truly have, in-demand first
+  "skills_line": "Kubernetes, Python, Docker, Flask, Teamwork",          // paste straight into LinkedIn Skills
+  "suggested_additions": ["Kubernetes","Docker"],   // they HAVE these (résumé) but haven't listed them
+  "lead_with": ["Kubernetes","Python"],             // the in-demand ones to put first
+  "gaps_to_develop": ["Go","Rust"],                 // in-demand but NO evidence — consider developing; NEVER paste
+  "headline": "Senior Backend Engineer — Python, distributed systems",
+  "about": "…",                                     // ready-to-paste About section
+  "demand_source": "your current job matches"       // honest provenance (or "…no matches to gauge demand yet")
+}
+```
+
+**UI — a "Profile tune-up" panel/page with three copy cards + a clearly-separated "develop" note:**
+1. **Skills** — show `skills_line` with a prominent **Copy** button ("Copy skills"), and the list form
+   below with `lead_with` items visually emphasised. Caption with `demand_source`
+   ("ordered by demand across your current matches"). A secondary **"Open LinkedIn Skills"** link
+   (`https://www.linkedin.com/in/me/`) so they paste it themselves. If `suggested_additions` is
+   non-empty, a small line: **"You already have these but haven't listed them: Kubernetes, Docker"**
+   (also copyable).
+2. **Headline** — the `headline` text + a **Copy** button + an "Open LinkedIn" link.
+3. **About** — the `about` text (when non-empty) + a **Copy** button + an "Open LinkedIn" link.
+4. **Consider developing** (de-emphasised, SEPARATE) — render `gaps_to_develop` under a clearly
+   different heading like **"In demand for {target_role} — worth building"**, muted styling. These are
+   learning targets, NOT skills to add now.
+
+**Rules (honesty — the whole point):**
+- Everything in `skills_line` / `skills_to_list` is safe to paste: these are skills the user genuinely
+  has. **`gaps_to_develop` must NEVER be presented as "add these to your skills"** — it's visually
+  separate, labelled as something to build toward, and never copyable into the skills line.
+- We never write to LinkedIn — every action is **copy + a deep link the user follows**. No auto-fill,
+  no "sync to LinkedIn" button.
+- When `demand_source` says there are no matches yet, still show the skills (just not demand-ordered) and
+  skip or soften the "in demand" framing; don't invent demand.
+- Render only non-empty parts (no empty About card, no empty gaps section).
+
+### Acceptance
+- "Copy skills" copies a comma-separated line of only the user's real skills, in-demand first.
+- Headline and About each copy as plain text; an "Open LinkedIn" link lets the user paste them in.
+- `gaps_to_develop` appears in a clearly separate, muted "worth building" section — never merged into
+  the skills to paste.
+- A brand-new user with no matches still gets a sensible skills list and an honest "no matches yet" note.

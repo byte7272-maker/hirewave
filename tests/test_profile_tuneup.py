@@ -1,0 +1,110 @@
+"""Profile skills tune-up — copy/paste-ready skills/headline/About, honesty-gated."""
+
+from __future__ import annotations
+
+from jobsearch.engines.profile_tuneup import SkillsTuneup, skills_tuneup
+from jobsearch.models.user import JobPreferences, UserProfile, WorkExperience
+
+
+def _profile(**kw):
+    kw.setdefault("preferences", JobPreferences(target_roles=["Backend Engineer"]))
+    return UserProfile(user_id="u1", **kw)
+
+
+# --- the engine (pure, no LLM) ----------------------------------------------
+
+def test_lists_only_evidenced_skills_and_orders_by_demand():
+    prof = _profile(skills=["Python", "Flask", "Teamwork"])
+    resume = "Built services in Python and Kubernetes; led Docker rollouts."
+    demand = {"Kubernetes": 5, "Python": 3, "Docker": 2, "Go": 9}  # Go is high demand but not theirs
+    t = skills_tuneup(prof, resume, demand)
+    # evidenced = profile skills + résumé-mined (Kubernetes, Docker); Go is NOT listed (no evidence)
+    assert "Go" not in t.skills_to_list
+    assert {"Python", "Kubernetes", "Docker", "Flask", "Teamwork"} <= set(t.skills_to_list)
+    # ordered by demand: Kubernetes(5) before Python(3) before Docker(2) before the zero-demand ones
+    assert t.skills_to_list.index("Kubernetes") < t.skills_to_list.index("Python") < t.skills_to_list.index("Docker")
+    assert t.skills_line.startswith("Kubernetes, Python, Docker")
+
+
+def test_gaps_are_separated_and_never_in_the_paste_line():
+    prof = _profile(skills=["Python"])
+    demand = {"Go": 9, "Rust": 4, "Python": 2}
+    t = skills_tuneup(prof, "", demand)
+    assert t.gaps_to_develop == ["Go", "Rust"]          # in-demand, no evidence, ranked by demand
+    for gap in t.gaps_to_develop:
+        assert gap not in t.skills_to_list
+        assert gap.lower() not in t.skills_line.lower()
+
+
+def test_suggested_additions_are_evidenced_but_unlisted():
+    prof = _profile(skills=["Python"])
+    resume = "Shipped on Kubernetes and Terraform."
+    t = skills_tuneup(prof, resume, {"Kubernetes": 3})
+    # mined-from-résumé skills the user hasn't listed on their profile yet
+    assert "Kubernetes" in t.suggested_additions and "Terraform" in t.suggested_additions
+    assert "Python" not in t.suggested_additions        # already listed
+
+
+def test_lead_with_only_in_demand_evidenced_skills():
+    prof = _profile(skills=["Python", "Flask"])
+    t = skills_tuneup(prof, "", {"Python": 4})
+    assert t.lead_with == ["Python"]                    # Flask has no demand → not a lead
+    # no demand at all → no leads, and an honest demand_source
+    t2 = skills_tuneup(prof, "", {})
+    assert t2.lead_with == [] and "no matches" in t2.demand_source
+
+
+def test_headline_and_about_fallback_without_llm():
+    prof = _profile(skills=["Python"], summary="Backend engineer who ships reliable services.",
+                    work_experience=[WorkExperience(company="Acme", title="Senior Engineer", end="")])
+    t = skills_tuneup(prof, "", {"Python": 2}, llm=None)
+    assert "Senior Engineer" in t.headline               # deterministic headline from current title
+    assert t.about == "Backend engineer who ships reliable services."   # honest fallback = own summary
+
+
+def test_llm_headline_is_used_when_available():
+    class _LLM:
+        def complete(self, prompt, system="", max_tokens=0):
+            return '"Senior Backend Engineer — Python, distributed systems"'
+
+    prof = _profile(skills=["Python"])
+    t = skills_tuneup(prof, "", {"Python": 1}, llm=_LLM())
+    assert t.headline == "Senior Backend Engineer — Python, distributed systems"   # quotes stripped
+
+
+def test_target_role_defaults_to_first_preference():
+    assert skills_tuneup(_profile(skills=["Python"]), "", {}).target_role == "Backend Engineer"
+    assert skills_tuneup(_profile(skills=["Python"]), "", {}, target_role="SRE").target_role == "SRE"
+
+
+def test_to_dict_contract():
+    d = skills_tuneup(_profile(skills=["Python"]), "", {"Python": 1}).to_dict()
+    assert set(d) == {"target_role", "skills_to_list", "skills_line", "suggested_additions",
+                      "lead_with", "gaps_to_develop", "headline", "about", "demand_source"}
+
+
+# --- endpoint ---------------------------------------------------------------
+
+def _client_and_headers():
+    from fastapi.testclient import TestClient
+    from jobsearch.api.app import create_app
+    from jobsearch.engines.integration import MockTokenExchanger
+
+    c = TestClient(create_app(exchanger=MockTokenExchanger()))
+    c.post("/api/v1/auth/register",
+           json={"email": "t@demo.com", "password": "supersecret", "full_name": "T"})
+    tok = c.post("/api/v1/auth/login",
+                 json={"email": "t@demo.com", "password": "supersecret"}).json()
+    return c, {"Authorization": f"Bearer {tok['access_token']}"}
+
+
+def test_skills_tuneup_endpoint_returns_paste_ready_material():
+    c, h = _client_and_headers()
+    c.put("/api/v1/users/me", headers=h, json={"skills": ["Python", "Flask"]})
+    out = c.get("/api/v1/users/me/skills-tuneup", headers=h)
+    assert out.status_code == 200
+    body = out.json()
+    assert "Python" in body["skills_to_list"] and body["skills_line"]
+    # no matches seeded → demand can't be gauged, said honestly; nothing fabricated
+    assert "no matches" in body["demand_source"]
+    assert set(body) >= {"skills_line", "gaps_to_develop", "headline", "about"}
