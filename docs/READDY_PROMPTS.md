@@ -11284,7 +11284,18 @@ actually matching, which they paste themselves. One new endpoint already returns
 3. **About** — the `about` text (when non-empty) + a **Copy** button + an "Open LinkedIn" link.
 4. **Consider developing** (de-emphasised, SEPARATE) — render `gaps_to_develop` under a clearly
    different heading like **"In demand for {target_role} — worth building"**, muted styling. These are
-   learning targets, NOT skills to add now.
+   learning targets, NOT skills to add now. **Render them exactly as the API sends them** — the backend
+   already guarantees the list is clean and level-appropriate (see below), so the UI should not filter,
+   re-order, or add to it.
+
+**`gaps_to_develop` is backend-curated (no UI logic needed):**
+- Only **concrete, recognised skills** appear — never job titles or requirement boilerplate (you will
+  never see "IT Director", "Software Engineer", or "Bachelor's degree required" here).
+- The list **respects seniority**: for a director/VP/chief/principal-level `target_role`, hands-on
+  practitioner skills (React, Docker, SQL, HTML…) are dropped, because they aren't credible development
+  targets at that level — what survives is strategic/platform and methodology/domain (e.g. AWS, Azure,
+  Agile, Roadmap, Project Management, SLA). Individual-contributor roles keep the hands-on skills.
+- So just trust and display it; don't try to re-derive relevance in the front end.
 
 **Rules (honesty — the whole point):**
 - Everything in `skills_line` / `skills_to_list` is safe to paste: these are skills the user genuinely
@@ -11300,5 +11311,5 @@ actually matching, which they paste themselves. One new endpoint already returns
 - "Copy skills" copies a comma-separated line of only the user's real skills, in-demand first.
 - Headline and About each copy as plain text; an "Open LinkedIn" link lets the user paste them in.
 - `gaps_to_develop` appears in a clearly separate, muted "worth building" section — never merged into
-  the skills to paste.
+  the skills to paste — and is rendered verbatim from the API (no front-end filtering).
 - A brand-new user with no matches still gets a sensible skills list and an honest "no matches yet" note.
