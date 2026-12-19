@@ -97,8 +97,11 @@ def suggested_preferences(user: CurrentUser, state: StateDep) -> dict:
 
 def _skill_demand(state: StateDep, user_id: str) -> dict[str, int]:
     """How many of the user's own target postings ask for each skill — a demand signal built from
-    their matches, no external data. Counts each skill once per posting (display casing kept)."""
-    from jobsearch.engines.generation.ats import requirement_keywords
+    their matches, no external data. Counts each skill once per posting (display casing kept).
+
+    Uses concrete lexicon skills only (``extract_skills``), not verbatim requirement phrases, so the
+    signal — and especially the gaps presented as "skills worth building" — never includes job
+    titles or requirement boilerplate ("IT Director", "Bachelor's degree required")."""
     from jobsearch.engines.sourcing.skills import extract_skills
 
     counts: dict[str, int] = {}
@@ -106,7 +109,8 @@ def _skill_demand(state: StateDep, user_id: str) -> dict[str, int]:
     for j in state.jobs.all():
         if getattr(j, "owner_id", "") != user_id or getattr(j, "is_sample", False):
             continue
-        skills = requirement_keywords(getattr(j, "requirements", []) or [])
+        reqs_text = " . ".join(getattr(j, "requirements", []) or [])
+        skills = extract_skills(reqs_text, limit=20)
         skills += extract_skills(getattr(j, "description", "") or "", limit=12)
         for s in {x for x in skills if x.strip()}:   # once per posting
             key = s.lower()

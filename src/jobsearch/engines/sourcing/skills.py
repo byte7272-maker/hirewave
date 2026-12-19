@@ -101,11 +101,24 @@ _LEADERSHIP_RE = re.compile(
 )
 
 
+# Every lexicon skill in both lexicon and display form, lowercased — for testing
+# whether an arbitrary string is a concrete, recognised skill (vs. a job title or
+# a requirement sentence that slipped into a demand/requirements list).
+_KNOWN_SKILLS = set(_SKILLS) | {_display(sk).lower() for sk in _SKILLS}
+
+
 def is_hands_on_skill(skill: str) -> bool:
     """True if ``skill`` (lexicon or display form) is a hands-on practitioner
     language/framework/tool — a credible IC up-skilling target but noise as a
     'skill to build' for a leadership-level professional."""
     return (skill or "").strip().lower() in _HANDS_ON_DISPLAY
+
+
+def is_known_skill(skill: str) -> bool:
+    """True if ``skill`` is a concrete skill from the lexicon (lexicon or display
+    form). Lets callers keep job titles and requirement boilerplate ("IT Director",
+    "Bachelor's degree required") out of a list that's presented as skills."""
+    return (skill or "").strip().lower() in _KNOWN_SKILLS
 
 
 def is_leadership_title(text: str) -> bool:

@@ -23,7 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from jobsearch.engines.sourcing.skills import extract_skills, is_hands_on_skill, is_leadership_title
+from jobsearch.engines.sourcing.skills import (
+    extract_skills,
+    is_hands_on_skill,
+    is_known_skill,
+    is_leadership_title,
+)
 from jobsearch.models.user import UserProfile
 
 _MAX_SKILLS = 50       # LinkedIn caps the Skills section at 50
@@ -123,8 +128,11 @@ def skills_tuneup(
     effective_title = (current_title or "").strip() or _derive_current_title(profile)
 
     # in-demand skills with NO evidence — develop, never paste. ranked by demand.
+    # Only genuine skills qualify: a demand list can carry job titles or requirement
+    # boilerplate, which must never be presented as "skills worth building".
     gap_candidates = sorted(
-        (k for k in demand if k.strip() and k.strip().lower() not in evidenced_lower),
+        (k for k in demand
+         if k.strip() and k.strip().lower() not in evidenced_lower and is_known_skill(k)),
         key=lambda k: -demand_lower.get(k.strip().lower(), 0),
     )
     # Respect seniority: for a director-level-or-above role, hands-on practitioner

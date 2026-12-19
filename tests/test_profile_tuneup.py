@@ -65,6 +65,16 @@ def test_individual_contributors_keep_hands_on_gaps():
     assert "React" in t.gaps_to_develop and "Docker" in t.gaps_to_develop
 
 
+def test_gaps_exclude_non_skills_job_titles_and_boilerplate():
+    # A demand list can carry job titles / requirement sentences; those must never
+    # be surfaced as "skills worth building" — only concrete recognised skills are.
+    prof = _profile(skills=["Python"])
+    demand = {"IT Director": 9, "software engineer": 8, "Bachelor's degree required": 7,
+              "Kubernetes": 6, "Agile": 5}
+    t = skills_tuneup(prof, "", demand)
+    assert t.gaps_to_develop == ["Kubernetes", "Agile"]   # titles/boilerplate dropped
+
+
 def test_suggested_additions_are_evidenced_but_unlisted():
     prof = _profile(skills=["Python"])
     resume = "Shipped on Kubernetes and Terraform."
@@ -125,6 +135,25 @@ def _client_and_headers():
     tok = c.post("/api/v1/auth/login",
                  json={"email": "t@demo.com", "password": "supersecret"}).json()
     return c, {"Authorization": f"Bearer {tok['access_token']}"}
+
+
+def test_skill_demand_counts_concrete_skills_not_titles_or_boilerplate():
+    from jobsearch.api.state import AppState
+    from jobsearch.api.routers.users import _skill_demand
+    from jobsearch.engines.integration import MockTokenExchanger
+    from jobsearch.models import JobPosting
+
+    state = AppState(exchanger=MockTokenExchanger())
+    state.jobs.add(JobPosting(
+        owner_id="u1", title="Senior Director", company="Acme",
+        requirements=["IT Director", "software engineer", "Bachelor's degree required",
+                      "Kubernetes", "Agile"],
+        description="We run on AWS and Docker.",
+    ))
+    keys = {k.lower() for k in _skill_demand(state, "u1")}
+    assert "it director" not in keys and "software engineer" not in keys
+    assert "bachelor's degree required" not in keys
+    assert {"kubernetes", "agile", "aws", "docker"} <= keys   # concrete skills survive
 
 
 def test_skills_tuneup_endpoint_returns_paste_ready_material():
