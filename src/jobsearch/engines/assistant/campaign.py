@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable, Optional
 
+from jobsearch.engines.generation.version_match import best_version_for_job
 from jobsearch.engines.matching.scoring import SOLID_FIT, fit_verdict
 from jobsearch.engines.sourcing.relevance import filter_relevant, preference_terms
 from jobsearch.models import (
@@ -66,6 +67,33 @@ class CampaignView:
     tailor_recommended: int = 0
 
 
+# What to do with the résumé for a worklist job, decided by version_plan().
+PLAN_APPLIED = "applied"   # already applied — shows which version went out
+PLAN_REUSE = "reuse"       # a saved version fits well — reuse it (maybe with small tweaks)
+PLAN_TAILOR = "tailor"     # a real gap on a strong fit — tailor a new version
+PLAN_AS_IS = "as_is"       # active résumé is fine as-is
+
+
+@dataclass
+class JobVersionPlan:
+    """For one worklist job: which résumé version to use, and what was already applied.
+
+    So the assistant can say "for Acme, reuse your 'Backend v2' version — it covers Go, Kafka;
+    add gRPC" and track "version 2 went out to Acme and Globex"."""
+    job_id: str
+    title: str
+    company: str
+    fit: int                           # the owner's fit for this job (0-100)
+    action: str                        # applied | reuse | tailor | as_is
+    recommendation: str                # the human one-liner the assistant speaks
+    best_version: Optional[int] = None  # saved version to reuse (None = none fits / none saved)
+    best_label: str = ""
+    covered: list[str] = field(default_factory=list)   # reqs the chosen version already covers
+    missing: list[str] = field(default_factory=list)   # reqs to add when tailoring/reusing
+    gaps: list[str] = field(default_factory=list)      # the owner-fit skill gaps for this job
+    applied_version: Optional[int] = None  # the version already applied to this job (if any)
+
+
 class CampaignEngine:
     def __init__(
         self,
@@ -76,6 +104,7 @@ class CampaignEngine:
         profiles: Repository[UserProfile],
         matching,
         auto_apply,
+        resumes: Optional[Repository] = None,
         notifier: Optional[Callable[[Notification], None]] = None,
         event_notifier: Optional[Callable[[str, int, list], None]] = None,
     ) -> None:
@@ -83,6 +112,9 @@ class CampaignEngine:
         self.jobs = jobs
         self.applications = applications
         self.profiles = profiles
+        #: Résumés (optional) — only needed by :meth:`version_plan`, which recommends which saved
+        #: version to use per worklist job. The rest of the engine never touches résumés.
+        self.resumes = resumes
         self.matching = matching
         #: The auto-apply engine — the campaign's ONLY path to a submission (via a backing
         #: grant). Never bypassed.
@@ -341,6 +373,104 @@ class CampaignEngine:
                 out.append({"job_id": jid, "title": job.title, "company": job.company,
                             "score": int(round(res.score)), "reason": why,
                             "gaps": list(getattr(res, "gap_skills", []) or [])[:3]})
+        return out
+
+    # ---- résumé version strategy ------------------------------------------
+    def _primary_resume(self, user_id: str):
+        """The user's main real (non-sample) résumé — the default to plan versions against. Prefers
+        one flagged primary, else the most recently updated real résumé. None when they have none."""
+        if self.resumes is None:
+            return None
+        reals = [r for r in self.resumes.find(user_id=user_id) if not getattr(r, "is_sample", False)]
+        if not reals:
+            return None
+        primary = [r for r in reals if getattr(r, "is_primary", False)]
+        pool = primary or reals
+        return max(pool, key=lambda r: getattr(r, "updated_at", None) or getattr(r, "created_at", None))
+
+    def version_plan(self, campaign: Campaign, resume=None) -> list[JobVersionPlan]:
+        """Per worklist job: which saved résumé version to use (reuse / tailor / as-is) and which
+        version was already applied. Composes owner fit + gaps, the shared best-version match, and
+        the application record — so the assistant suggests the right version where it counts and can
+        say where each version was applied. ``resume`` defaults to the user's primary résumé."""
+        resume = resume if resume is not None else self._primary_resume(campaign.user_id)
+        profile = self._profile(campaign.user_id)
+        versions = list(getattr(resume, "versions", []) or []) if resume is not None else []
+        resume_id = getattr(resume, "id", "") if resume is not None else ""
+        # last application per job for this résumé → the version that went out
+        applied: dict[str, int] = {}
+        for a in self.applications.find(user_id=campaign.user_id):
+            if a.job_posting_id in set(campaign.job_ids) and (not resume_id or a.resume_id == resume_id):
+                applied[a.job_posting_id] = int(getattr(a, "resume_version", 0) or 0)
+
+        out: list[JobVersionPlan] = []
+        for jid in campaign.job_ids:
+            job = self.jobs.get(jid)
+            if job is None:
+                continue
+            res = self._owner_fit(profile, job)
+            fit = int(round(res.score)) if res is not None else 0
+            gaps = list(getattr(res, "gap_skills", []) or []) if res is not None else []
+            tailor_adv, _ = self._tailor_flag(res) if res is not None else (False, "")
+            match = best_version_for_job(versions, job)
+            applied_ver = applied.get(jid)
+
+            if applied_ver:
+                action = PLAN_APPLIED
+                rec = (f"Applied with version {applied_ver}"
+                       + (f" ('{self._label_of(versions, applied_ver)}')" if self._label_of(versions, applied_ver) else "")
+                       + ".")
+            elif match.reuse_recommended:
+                action = PLAN_REUSE
+                lbl = getattr(match.version, "label", "") or f"version {match.version.version}"
+                rec = f"Reuse your '{lbl}' version"
+                if match.covered:
+                    rec += f" — it already covers {', '.join(match.covered[:4])}"
+                rec += (f"; add {', '.join(match.missing[:4])} to fit {job.title}." if match.missing
+                        else f" and it fits {job.title} as-is.")
+            elif tailor_adv or (versions and match.missing):
+                action = PLAN_TAILOR
+                lead = ", ".join((gaps or match.missing)[:3])
+                rec = (f"Tailor a new version for {job.title}"
+                       + (f" to foreground {lead}." if lead else "."))
+            else:
+                action = PLAN_AS_IS
+                rec = f"Your active résumé fits {job.title} — apply as-is."
+
+            out.append(JobVersionPlan(
+                job_id=jid, title=job.title, company=job.company, fit=fit, action=action,
+                recommendation=rec,
+                best_version=(match.version.version if match.version is not None else None),
+                best_label=(getattr(match.version, "label", "") if match.version is not None else ""),
+                covered=list(match.covered), missing=list(match.missing), gaps=gaps[:5],
+                applied_version=applied_ver,
+            ))
+        return out
+
+    @staticmethod
+    def _label_of(versions, version_no: int) -> str:
+        for v in versions or []:
+            if getattr(v, "version", None) == version_no:
+                return getattr(v, "label", "") or ""
+        return ""
+
+    def applied_versions(self, campaign: Campaign, resume=None) -> dict[int, list[str]]:
+        """Where each résumé version was applied within the campaign: ``{version: [job_id, ...]}``.
+        Answers "which campaign jobs did version N go out to". Only counts the given (or primary)
+        résumé's versions. ``version 0`` = applied before the doc had explicit version history."""
+        resume = resume if resume is not None else self._primary_resume(campaign.user_id)
+        resume_id = getattr(resume, "id", "") if resume is not None else ""
+        work = set(campaign.job_ids)
+        out: dict[int, list[str]] = {}
+        for a in self.applications.find(user_id=campaign.user_id):
+            if a.job_posting_id not in work:
+                continue
+            if resume_id and a.resume_id != resume_id:
+                continue
+            ver = int(getattr(a, "resume_version", 0) or 0)
+            out.setdefault(ver, [])
+            if a.job_posting_id not in out[ver]:
+                out[ver].append(a.job_posting_id)
         return out
 
     # ---- status -----------------------------------------------------------

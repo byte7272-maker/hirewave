@@ -92,6 +92,30 @@ class SuggestionOut(BaseModel):
     announced: bool
 
 
+class JobVersionPlanOut(BaseModel):
+    job_id: str
+    title: str
+    company: str
+    fit: int
+    action: str  # applied | reuse | tailor | as_is
+    recommendation: str
+    best_version: Optional[int] = None
+    best_label: str = ""
+    covered: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    applied_version: Optional[int] = None
+
+
+class CampaignVersionPlanOut(BaseModel):
+    """Per-job résumé-version strategy for a campaign + a rollup of where each version was applied."""
+    campaign_id: str
+    resume_id: str = ""         # the résumé the plan is for ("" when the user has no résumé yet)
+    items: list[JobVersionPlanOut] = Field(default_factory=list)
+    #: version -> job_ids it was applied to within the campaign (0 = applied before version history)
+    applied_by_version: dict[int, list[str]] = Field(default_factory=dict)
+
+
 # ---- helpers -------------------------------------------------------------
 def _iso(dt) -> Optional[str]:
     return dt.isoformat() if dt else None
@@ -187,6 +211,30 @@ def remove(campaign_id: str, body: JobIdsRequest, user: CurrentUser, state: Stat
 def tailoring(campaign_id: str, user: CurrentUser, state: StateDep) -> list[dict]:
     camp = _require(state, campaign_id, user)
     return state.campaigns.tailoring_advice(camp)
+
+
+@router.get("/{campaign_id}/version-plan", response_model=CampaignVersionPlanOut)
+def version_plan(
+    campaign_id: str, user: CurrentUser, state: StateDep,
+    resume_id: str = Query("", description="which résumé to plan with; defaults to your primary"),
+) -> CampaignVersionPlanOut:
+    """For each worklist job: which saved résumé version to use (reuse / tailor / as-is), and which
+    version was already applied — so the assistant suggests the right version where it counts and
+    can show where each version went. Defaults to your primary résumé."""
+    camp = _require(state, campaign_id, user)
+    resume = None
+    if resume_id:
+        resume = state.resumes.get(resume_id)
+        if resume is None or resume.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "resume not found")
+    plan = state.campaigns.version_plan(camp, resume=resume)
+    used = resume if resume is not None else state.campaigns._primary_resume(user.id)
+    return CampaignVersionPlanOut(
+        campaign_id=camp.id,
+        resume_id=getattr(used, "id", "") if used is not None else "",
+        items=[JobVersionPlanOut(**vars(p)) for p in plan],
+        applied_by_version=state.campaigns.applied_versions(camp, resume=used),
+    )
 
 
 # ---- automation ----------------------------------------------------------

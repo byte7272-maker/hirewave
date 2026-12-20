@@ -67,6 +67,7 @@ from jobsearch.api.schemas import (
 )
 from jobsearch.models.common import utcnow
 from jobsearch.engines.board_sync import BOARD_PROFILE_SYNC, board_supports, sync_status_for
+from jobsearch.engines.generation.version_match import best_version_for_job
 from jobsearch.models import DocumentVersion
 from jobsearch.models import (
     CoverLetter,
@@ -399,26 +400,13 @@ def _sync_active_version(doc, *, text_attr: str) -> None:
 def _reuse_suggestion(versions, job) -> VersionReuseSuggestion:
     """Pick the saved version that best fits ``job`` (category match + requirement
     coverage) and say what tweaks it needs — so a past version can be reused."""
-    reqs = [r for r in job.requirements if r]
-    total = len(reqs)
-    best = None
-    best_score = -1
-    best_cov: list[str] = []
-    for v in versions or []:
-        low = (v.content or "").lower()
-        cov = [r for r in reqs if r.lower() in low]
-        score = len(cov) * 2 + (5 if (v.job_category and v.job_category == job.category) else 0)
-        if score > best_score:
-            best_score, best, best_cov = score, v, cov
+    m = best_version_for_job(versions, job)
+    best, best_cov, missing, fit, reuse = m.version, m.covered, m.missing, m.fit_pct, m.reuse_recommended
     if best is None:
         return VersionReuseSuggestion(
             job=JobCard.from_job(job), reuse_recommended=False,
             recommendation=f"No saved versions yet. Tailor this document for {job.title}.",
         )
-    missing = [r for r in reqs if r.lower() not in (best.content or "").lower()]
-    fit = round(100 * len(best_cov) / total) if total else 0
-    same_cat = bool(best.job_category and best.job_category == job.category)
-    reuse = fit >= 60 or same_cat
     if reuse:
         rec = f"Reuse your '{best.label}' version"
         if best.job_title:

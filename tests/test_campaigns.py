@@ -324,3 +324,90 @@ def test_api_accept_and_auto_apply_flow():
     # Dry run previews; nothing submitted.
     run = c.post(f"/api/v1/campaigns/{cid}/run?dry_run=true", headers=h).json()
     assert run["dry_run"] is True and run["submitted"] == 0
+
+
+# ---- résumé version plan + applied-version tracking -----------------------
+from jobsearch.models import Application, Resume  # noqa: E402
+from jobsearch.models.document import DocumentVersion  # noqa: E402
+
+
+def _resume_with_versions(state, uid="u1"):
+    r = Resume(user_id=uid, rendered_text="Base résumé")
+    r.versions = [
+        DocumentVersion(version=1, label="Backend v1", content="Experienced with Python and SQL.",
+                        job_posting_id="jA", job_category="Engineering", job_title="Backend Engineer"),
+        DocumentVersion(version=2, label="Data v2", content="Python, SQL, Spark and Airflow pipelines.",
+                        job_posting_id="jD", job_category="Data", job_title="Data Engineer"),
+    ]
+    r.active_version = 2
+    return state.resumes.add(r)
+
+
+def _job_req(state, jid, title, reqs, category="Engineering"):
+    j = _job(state, jid, title, category=category)
+    j.requirements = list(reqs)
+    return state.jobs.add(j)
+
+
+def test_version_plan_recommends_reuse_tailor_and_as_is():
+    state = _state()
+    _seed(state)
+    r = _resume_with_versions(state)
+    _job_req(state, "jA", "Backend Engineer", ["Python", "SQL"])     # v1 covers both -> reuse
+    # distinct category so neither saved version is a category match either -> genuine tailor case
+    _job_req(state, "jB", "ML Engineer", ["PyTorch", "CUDA"], category="Research")
+    state.campaigns.matching = _Match({"jA": (90.0, ()), "jB": (88.0, ["PyTorch"])})
+    camp = state.campaigns.accept(_camp(state, min_fit=50), ["jA", "jB"])
+    plan = {p.job_id: p for p in state.campaigns.version_plan(camp, resume=r)}
+    assert plan["jA"].action == "reuse" and plan["jA"].best_version == 1
+    assert "Python" in plan["jA"].covered and "SQL" in plan["jA"].covered
+    assert plan["jB"].action == "tailor"
+    assert "PyTorch" in (plan["jB"].missing + plan["jB"].gaps)
+
+
+def test_version_plan_shows_the_version_already_applied_and_rolls_up():
+    state = _state()
+    _seed(state)
+    r = _resume_with_versions(state)
+    _job_req(state, "jA", "Backend Engineer", ["Python"])
+    state.campaigns.matching = _Match({"jA": (90.0, ())})
+    state.applications.add(
+        Application(user_id="u1", job_posting_id="jA", resume_id=r.id, resume_version=2))
+    camp = state.campaigns.accept(_camp(state, min_fit=50), ["jA"])
+    p = state.campaigns.version_plan(camp, resume=r)[0]
+    assert p.action == "applied" and p.applied_version == 2
+    assert "version 2" in p.recommendation
+    # "which campaign jobs did version N go out to"
+    assert state.campaigns.applied_versions(camp, resume=r) == {2: ["jA"]}
+
+
+def test_version_plan_endpoint_returns_items_and_rollup():
+    state, c = _client()
+    h = _auth(c)
+    uid = c.get("/api/v1/users/me", headers=h).json()["id"]
+    r = Resume(user_id=uid, rendered_text="Base")
+    r.versions = [DocumentVersion(version=1, label="Backend v1", content="Python and SQL experience",
+                                  job_posting_id="jA", job_category="Engineering", job_title="Backend")]
+    r.active_version = 1
+    state.resumes.add(r)
+    _job_req(state, "jA", "Backend Engineer", ["Python", "SQL"])
+    state.campaigns.matching = _Match({"jA": (90.0, ())})
+    cid = c.post("/api/v1/campaigns", headers=h, json={"scope": {"min_fit": 50}}).json()["id"]
+    c.post(f"/api/v1/campaigns/{cid}/accept", headers=h, json={"job_ids": ["jA"]})
+    resp = c.get(f"/api/v1/campaigns/{cid}/version-plan", headers=h)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["resume_id"] == r.id
+    item = body["items"][0]
+    assert item["job_id"] == "jA" and item["action"] == "reuse" and item["best_version"] == 1
+
+
+def test_version_plan_endpoint_rejects_another_users_resume():
+    state, c = _client()
+    h = _auth(c)
+    h2 = _auth(c, email="intruder@x.com")
+    uid2 = c.get("/api/v1/users/me", headers=h2).json()["id"]
+    other = state.resumes.add(Resume(user_id=uid2, rendered_text="theirs"))
+    cid = c.post("/api/v1/campaigns", headers=h, json={"scope": {"min_fit": 50}}).json()["id"]
+    assert c.get(f"/api/v1/campaigns/{cid}/version-plan?resume_id={other.id}",
+                 headers=h).status_code == 404

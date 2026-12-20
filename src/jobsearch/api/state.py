@@ -346,6 +346,7 @@ class AppState:
             jobs=repos.jobs,
             applications=repos.applications,
             profiles=repos.profiles,
+            resumes=repos.resumes,
             matching=self.matching,
             auto_apply=self.auto_apply,
             notifier=self.notifications.add,
