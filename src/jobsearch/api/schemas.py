@@ -101,6 +101,18 @@ class ProfileUpdate(BaseModel):
     education: Optional[list[Education]] = None
 
 
+class SkillAttestRequest(BaseModel):
+    """Skills the user confirms they genuinely hold — merged into their profile so every engine
+    can surface them honestly. The user's attestation is the evidence."""
+    skills: list[str] = Field(default_factory=list)
+
+
+class SkillPrepRequest(BaseModel):
+    """Ask for foundational talking points on a skill so the user can speak to it in an interview."""
+    skill: str = ""
+    job_posting_id: Optional[str] = None  # tailors the prep framing to the target role
+
+
 class PreferencesUpdate(BaseModel):
     job_type: Optional[str] = None
     salary_range: Optional[SalaryRange] = None

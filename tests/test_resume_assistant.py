@@ -172,6 +172,29 @@ def test_revise_without_a_job_leaves_ats_fields_none():
     assert rev.ats_before is None and rev.ats_delta is None and rev.newly_covered == []
 
 
+def test_revise_surfaces_confirmed_skills_and_lifts_ats():
+    # A genuinely-qualified candidate whose résumé didn't spell out a skill: with it CONFIRMED,
+    # the rewrite may surface it, it counts toward ATS, and no fabrication warning fires.
+    r = _resume("- Led backend services")
+    job = JobPosting(title="Platform Lead", company="Acme", requirements=["Kubernetes", "AWS"])
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Led backend services on Kubernetes and AWS")
+    rev = ra.revise(r, "tailor to the job", job=job, known_skills=["Kubernetes", "AWS"])
+    assert rev.ats_after > rev.ats_before and set(rev.newly_covered) == {"Kubernetes", "AWS"}
+    assert rev.warnings == []   # the surfaced skills were confirmed → not flagged
+
+
+def test_revise_flags_skills_it_surfaced_that_were_not_confirmed():
+    # The structural companion to the figures guardrail: a skill in the rewrite that's neither in
+    # the original nor the confirmed list is flagged, so you never silently claim it.
+    r = _resume("- Led backend services")
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Led backend services in Python and Kubernetes")
+    rev = ra.revise(r, "tailor", known_skills=["Python"])  # Kubernetes NOT confirmed
+    assert any("Kubernetes" in w for w in rev.warnings)
+    assert not any("Python" in w for w in rev.warnings)   # Python was confirmed → fine
+
+
 def test_review_mines_description_when_requirements_are_absent():
     # Finding: with no parsed requirements, keyword-gap analysis used to do nothing.
     # Now it falls back to the concrete skills named in the job description.

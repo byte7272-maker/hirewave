@@ -1921,9 +1921,17 @@ def revise_resume(
     ``rendered_text`` (keeps the human-in-the-loop)."""
     resume = get_resume(resume_id, user, state)
     job = _require_job(state, body.job_posting_id) if body.job_posting_id else None
+    # The candidate's CONFIRMED skills (profile + résumé-mined) so the rewrite can truthfully
+    # surface any the role calls for — a genuinely qualified candidate's skills shouldn't be
+    # invisible just because this résumé file didn't spell them out. Never widens beyond these.
+    from jobsearch.engines.sourcing.skills import extract_skills
+
+    prof = _profile(state, user.id)
+    known = list(prof.skills or []) + extract_skills(resume.rendered_text or "", limit=40)
     try:
         return state.resume_assistant.revise(
-            resume, _combine_instructions(body.instruction, body.instructions), job=job
+            resume, _combine_instructions(body.instruction, body.instructions), job=job,
+            known_skills=known,
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

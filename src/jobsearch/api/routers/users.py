@@ -5,7 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, status
 
 from jobsearch.api.deps import CurrentUser, StateDep
-from jobsearch.api.schemas import PreferencesUpdate, ProfileUpdate, UserOut
+from jobsearch.api.schemas import (
+    PreferencesUpdate,
+    ProfileUpdate,
+    SkillAttestRequest,
+    SkillPrepRequest,
+    UserOut,
+)
 from jobsearch.models import UserProfile
 from jobsearch.models.common import utcnow
 from jobsearch.models.user import JobPreferences
@@ -156,3 +162,85 @@ def skills_tuneup_endpoint(
         llm=getattr(state.resume_assistant, "premium", None),
     )
     return tune.to_dict()
+
+
+def _evidenced_skills(state: StateDep, user_id: str, resume_id: str = "") -> list[str]:
+    """Skills the user demonstrably has: stored profile skills + skills mined from their résumé."""
+    from jobsearch.engines.sourcing.skills import extract_skills
+
+    prof = _profile(state, user_id)
+    return list(prof.skills or []) + extract_skills(_resume_text(state, user_id, resume_id), limit=40)
+
+
+@router.get("/me/claimable-skills")
+def claimable_skills_endpoint(
+    user: CurrentUser,
+    state: StateDep,
+    job_id: str = Query(..., description="the target job posting"),
+    resume_id: str = Query("", description="résumé to count as evidence (default: your most recent)"),
+) -> dict:
+    """Skills a job asks for that you haven't claimed yet — candidates to **attest**.
+
+    Postings over-list technologies and expect varying depth; you may genuinely hold a required
+    skill your résumé doesn't spell out. This surfaces those so you can confirm the ones you have
+    (POST them to `/me/skills/attest`) — then tailoring can surface them and ATS will count them.
+    Nothing is claimed on your behalf; you decide what's true."""
+    job = state.jobs.get(job_id)
+    if job is None or (getattr(job, "owner_id", "") not in ("", user.id)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
+    from jobsearch.engines.skill_claim import claimable_skills
+
+    evidenced = _evidenced_skills(state, user.id, resume_id)
+    claimable = claimable_skills(
+        getattr(job, "requirements", []) or [], getattr(job, "description", "") or "",
+        evidenced=evidenced,
+    )
+    return {
+        "job_posting_id": job.id,
+        "job_title": getattr(job, "title", ""),
+        "already_have": sorted({s for s in evidenced if s.strip()}, key=str.lower),
+        "claimable": claimable,
+    }
+
+
+@router.post("/me/skills/attest", response_model=UserProfile)
+def attest_skills(body: SkillAttestRequest, user: CurrentUser, state: StateDep) -> UserProfile:
+    """Confirm skills you genuinely hold — merged into your profile (de-duplicated), so every
+    engine can surface them honestly. Your attestation is the evidence; nothing is auto-added."""
+    prof = _profile(state, user.id)
+    have = {(s or "").strip().lower() for s in (prof.skills or [])}
+    added = []
+    for s in body.skills or []:
+        s = (s or "").strip()
+        if s and s.lower() not in have:
+            have.add(s.lower())
+            added.append(s)
+    if added:
+        prof.skills = list(prof.skills or []) + added
+        state.profiles.add(prof)
+    return prof
+
+
+@router.post("/me/skill-prep")
+def skill_prep_endpoint(body: SkillPrepRequest, user: CurrentUser, state: StateDep) -> dict:
+    """Foundational talking points so you can speak to a skill credibly in an interview — what it
+    is, the core concepts to be ready on, and how to frame your own experience. Honest prep: it
+    teaches foundations and never invents experience for you."""
+    skill = (body.skill or "").strip()
+    if not skill:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "a skill is required")
+    role = ""
+    if body.job_posting_id:
+        job = state.jobs.get(body.job_posting_id)
+        if job is not None:
+            role = getattr(job, "title", "") or ""
+    if not role:
+        prof = _profile(state, user.id)
+        prefs = getattr(prof, "preferences", None)
+        role = (prefs.target_roles[0] if prefs and prefs.target_roles else "")
+    from jobsearch.engines.skill_claim import skill_talking_points
+
+    prep = skill_talking_points(
+        skill, role=role, llm=getattr(state.resume_assistant, "premium", None)
+    )
+    return prep.to_dict()

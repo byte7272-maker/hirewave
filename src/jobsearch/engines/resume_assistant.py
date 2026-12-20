@@ -364,6 +364,40 @@ def _introduced_figures(base: str, preview: str) -> list[str]:
         seen.add(n)
         out.append(raw)
     return out
+
+
+def _unbacked_skills(base: str, preview: str, known_skills: list[str]) -> list[str]:
+    """Concrete skills the rewrite surfaced that are neither in the original résumé nor in the
+    candidate's confirmed-skills list — the structural companion to _introduced_figures for the
+    relaxed (skill-surfacing) revise. Keeps 'never claim a skill you don't have' honest even
+    though the prompt now permits surfacing confirmed skills."""
+    from jobsearch.engines.sourcing.skills import extract_skills
+
+    allowed = {s.strip().lower() for s in (known_skills or []) if s.strip()}
+    allowed |= {s.lower() for s in extract_skills(base or "", limit=60)}
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in extract_skills(preview or "", limit=60):
+        k = s.lower()
+        if k in allowed or k in seen:
+            continue
+        seen.add(k)
+        out.append(s)
+    return out
+
+
+def _revise_system(known_skills: list[str]) -> str:
+    """The revise system prompt. With confirmed skills, relax the 'only facts present' clause to
+    permit surfacing those skills (but nothing beyond them)."""
+    if not known_skills:
+        return _REVISE_SYSTEM
+    return _REVISE_SYSTEM.replace(
+        "using ONLY facts already present -- never invent employers, "
+        "titles, dates, metrics, or skills.",
+        "using facts present in the resume OR the candidate's confirmed skills listed in the prompt "
+        "-- you MAY surface those confirmed skills where the role calls for them, but never invent "
+        "employers, titles, dates, metrics, or any skill outside the resume and that confirmed list.",
+    )
 # An opening salutation on its own line: "Dear ...", "To whom it may concern",
 # "Hello ...", "Hi ...", "Greetings". Anchored to a line start so a "dear" buried
 # mid-sentence doesn't count.
@@ -1187,10 +1221,16 @@ class ResumeAssistant:
 
     # -- revise -------------------------------------------------------------
     def revise(
-        self, resume: Resume, instruction: str, *, job: Optional[JobPosting] = None
+        self, resume: Resume, instruction: str, *, job: Optional[JobPosting] = None,
+        known_skills: Optional[list[str]] = None,
     ) -> ResumeRevision:
+        """Prompt-controlled rewrite. ``known_skills`` are skills the candidate has CONFIRMED they
+        hold (profile + résumé-mined + attested) — the rewrite may truthfully surface any the role
+        calls for, but never invent one beyond that list or the résumé. This lets a genuinely
+        qualified candidate's skills show up (and count toward ATS) without fabrication."""
         instruction = (instruction or "").strip()
         base = (resume.rendered_text or "").strip()
+        known_skills = [s for s in (known_skills or []) if (s or "").strip()]
         if not instruction:
             raise ValueError("an instruction is required (e.g. 'make it more concise')")
         if not base:
@@ -1198,10 +1238,15 @@ class ResumeAssistant:
         prompt = (
             f"Instruction: {instruction}\n"
             + (f"Target role: {job.title} at {job.company}\n" if job else "")
+            + (f"\nConfirmed skills the candidate holds — surface any the role calls for, phrased "
+               f"truthfully, but never add a skill beyond this list or the résumé: "
+               f"{', '.join(known_skills)}\n" if known_skills else "")
             + f"\nCurrent resume:\n{base[:6000]}\n\nRewrite it accordingly."
         )
         try:
-            preview = self.premium.complete(prompt, system=_REVISE_SYSTEM, max_tokens=1200).strip()
+            preview = self.premium.complete(
+                prompt, system=_revise_system(known_skills), max_tokens=1200
+            ).strip()
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError("revision service is unavailable right now") from exc
         preview = preview or base
@@ -1215,6 +1260,14 @@ class ResumeAssistant:
                 "This rewrite introduces figures that weren't in your original: "
                 + ", ".join(introduced[:8])
                 + ". Verify each is accurate — don't keep any you can't support."
+            )
+        # …and any skills it surfaced that are neither in the original nor confirmed by the user.
+        surfaced = _unbacked_skills(base, preview, known_skills)
+        if surfaced:
+            warnings.append(
+                "This rewrite adds skills not in your original or your confirmed list: "
+                + ", ".join(surfaced[:8])
+                + ". Only keep ones you genuinely have — confirm them first."
             )
 
         # Before→after keyword-coverage delta vs the target job, so the user sees whether the
