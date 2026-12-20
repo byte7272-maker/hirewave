@@ -124,6 +124,66 @@ def test_revise_returns_preview():
     assert rev.preview  # non-empty rewrite
 
 
+class _FixedLLM:
+    """Returns a fixed rewrite, so revise()'s guardrails can be tested deterministically."""
+    def __init__(self, out: str):
+        self._out = out
+
+    def complete(self, prompt, system="", max_tokens=0):
+        return self._out
+
+
+def test_revise_warns_on_figures_the_rewrite_introduced():
+    # Honesty guardrail: numbers that appear in the rewrite but not the original are flagged.
+    r = _resume("- Led the billing platform migration\n- Managed the vendor relationship")
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Led the billing migration, cutting costs 35% and saving $2M\n"
+                       "- Managed vendor relationships")
+    rev = ra.revise(r, "make the impact concrete")
+    assert rev.warnings, "introduced figures should raise a verify-this warning"
+    joined = " ".join(rev.warnings)
+    assert "35%" in joined and "$2M" in joined
+
+
+def test_revise_does_not_warn_when_figures_are_unchanged():
+    # Same figures reused (and a bare year) → nothing fabricated → no warning.
+    r = _resume("- Drove 20% revenue growth across regions in 2023")
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Drove 20% revenue growth across regions in 2023")
+    assert ra.revise(r, "tighten").warnings == []
+
+
+def test_revise_reports_before_after_ats_delta_against_a_job():
+    r = _resume("- Built services in Python")
+    job = JobPosting(title="Staff Eng", company="Acme",
+                     requirements=["Python", "Kubernetes", "Terraform"])
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Built services in Python on Kubernetes with Terraform")
+    rev = ra.revise(r, "tailor to the job", job=job)
+    assert rev.ats_before is not None and rev.ats_after is not None
+    assert rev.ats_after > rev.ats_before and rev.ats_delta > 0
+    assert set(rev.newly_covered) == {"Kubernetes", "Terraform"}
+
+
+def test_revise_without_a_job_leaves_ats_fields_none():
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Accomplished the work")
+    rev = ra.revise(_resume("- Did the work"), "improve")
+    assert rev.ats_before is None and rev.ats_delta is None and rev.newly_covered == []
+
+
+def test_review_mines_description_when_requirements_are_absent():
+    # Finding: with no parsed requirements, keyword-gap analysis used to do nothing.
+    # Now it falls back to the concrete skills named in the job description.
+    r = _resume("- Led backend services in Python")
+    job = JobPosting(title="Staff Engineer", company="Acme", requirements=[],
+                     description="We run Python microservices on Kubernetes and AWS. Docker daily.")
+    review = ResumeAssistant().review(r, job=job)
+    assert "Kubernetes" in review.missing_keywords and "AWS" in review.missing_keywords
+    assert "Python" not in review.missing_keywords
+    assert any(s.category == "keywords" for s in review.suggestions)
+
+
 def test_revise_requires_instruction_and_text():
     r = _resume("- Some real content here")
     try:

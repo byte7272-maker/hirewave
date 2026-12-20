@@ -315,6 +315,55 @@ def soften_tone(text: str) -> str:
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\-]*")
 _METRIC_RE = re.compile(r"\d|%|\$")
+
+# Impact-looking figures (percentages, money, multipliers, 3+-digit counts) — the
+# fabrication-prone numbers in a résumé. Bare 4-digit years are excluded in
+# _impact_figures so dates don't count as metrics.
+_FIGURE_RE = re.compile(
+    r"\$\s?\d[\d,]*(?:\.\d+)?[kKmMbB]?"      # $2,000  $2M  $1.5k
+    r"|\d[\d,]*(?:\.\d+)?\s?%"                # 40%  12.5 %
+    r"|\b\d+(?:\.\d+)?\s?[xX]\b"             # 3x  2.5x
+    r"|\b\d[\d,]{2,}(?:\.\d+)?\b"            # 1,200  1200  50000 (>=3 digits)
+)
+
+
+def _norm_fig(tok: str) -> str:
+    return tok.strip().lower().replace(" ", "").replace(",", "")
+
+
+def _is_year(tok: str) -> bool:
+    core = tok.strip().replace(",", "")
+    return core.isdigit() and len(core) == 4 and 1900 <= int(core) <= 2099
+
+
+def _impact_figures(text: str) -> set[str]:
+    """Normalised set of impact-looking figures in ``text`` (years excluded)."""
+    out: set[str] = set()
+    for m in _FIGURE_RE.finditer(text or ""):
+        raw = m.group(0)
+        if _is_year(raw):
+            continue
+        out.add(_norm_fig(raw))
+    return out
+
+
+def _introduced_figures(base: str, preview: str) -> list[str]:
+    """Impact figures present in ``preview`` but NOT in ``base`` — i.e. numbers a
+    rewrite introduced, which the user must verify (a structural fabrication check,
+    not reliance on the prompt). Returns them in their preview display form."""
+    base_figs = _impact_figures(base)
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _FIGURE_RE.finditer(preview or ""):
+        raw = m.group(0).strip()
+        if _is_year(raw):
+            continue
+        n = _norm_fig(raw)
+        if n in base_figs or n in seen:
+            continue
+        seen.add(n)
+        out.append(raw)
+    return out
 # An opening salutation on its own line: "Dear ...", "To whom it may concern",
 # "Hello ...", "Hi ...", "Greetings". Anchored to a line start so a "dear" buried
 # mid-sentence doesn't count.
@@ -829,11 +878,21 @@ class ResumeAssistant:
         # Missing requirements, matched on their salient skill keywords — a raw requirement is
         # often a whole sentence that never substring-matches a résumé, which produced noisy,
         # non-actionable "missing" items and dragged the keyword score. See ats.requirement_coverage.
+        # When the posting has no usable parsed requirements, fall back to skills mined from its
+        # description, so keyword-gap analysis still works instead of silently doing nothing.
         missing_keywords: list[str] = []
-        if job and job.requirements:
-            from jobsearch.engines.generation.ats import requirement_coverage
+        scored_requirements: list[str] = []
+        if job:
+            from jobsearch.engines.generation.ats import (
+                effective_requirements,
+                requirement_coverage,
+            )
 
-            _, missing_keywords = requirement_coverage(text, job.requirements)
+            scored_requirements = effective_requirements(
+                job.requirements or [], getattr(job, "description", "") or ""
+            )
+            if scored_requirements:
+                _, missing_keywords = requirement_coverage(text, scored_requirements)
 
         suggestions: list[ResumeSuggestion] = []
         strengths: list[str] = []
@@ -893,8 +952,8 @@ class ResumeAssistant:
                 detail="This role emphasises " + ", ".join(missing_keywords[:6]) +
                        ". If you have that experience, surface it explicitly (ATS scans for it).",
             ))
-        elif job and job.requirements:
-            strengths.append("Covers the target role's stated requirements.")
+        elif scored_requirements:
+            strengths.append("Covers the target role's key requirements.")
 
         # Structure
         if not bullets:
@@ -1145,7 +1204,42 @@ class ResumeAssistant:
             preview = self.premium.complete(prompt, system=_REVISE_SYSTEM, max_tokens=1200).strip()
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError("revision service is unavailable right now") from exc
-        return ResumeRevision(resume_id=resume.id, instruction=instruction, preview=preview or base)
+        preview = preview or base
+
+        # Honesty guardrail (structural, not just the prompt): flag any impact figures the
+        # rewrite introduced that weren't in the original, so the user verifies them.
+        warnings: list[str] = []
+        introduced = _introduced_figures(base, preview)
+        if introduced:
+            warnings.append(
+                "This rewrite introduces figures that weren't in your original: "
+                + ", ".join(introduced[:8])
+                + ". Verify each is accurate — don't keep any you can't support."
+            )
+
+        # Before→after keyword-coverage delta vs the target job, so the user sees whether the
+        # tailoring actually improved ATS fit (and which requirements it now surfaces).
+        ats_before = ats_after = ats_delta = None
+        newly_covered: list[str] = []
+        if job:
+            from jobsearch.engines.generation.ats import (
+                effective_requirements,
+                requirement_coverage,
+            )
+
+            reqs = effective_requirements(job.requirements or [], getattr(job, "description", "") or "")
+            if reqs:
+                ats_before, miss_before = requirement_coverage(base, reqs)
+                ats_after, miss_after = requirement_coverage(preview, reqs)
+                ats_delta = round(ats_after - ats_before, 1)
+                still_missing = {m.lower() for m in miss_after}
+                newly_covered = [k for k in miss_before if k.lower() not in still_missing]
+
+        return ResumeRevision(
+            resume_id=resume.id, instruction=instruction, preview=preview,
+            warnings=warnings, ats_before=ats_before, ats_after=ats_after,
+            ats_delta=ats_delta, newly_covered=newly_covered,
+        )
 
     # -- span-level rephrase (a word / sentence / paragraph) ---------------
     def rephrase(

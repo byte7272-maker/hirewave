@@ -1,5 +1,9 @@
 from jobsearch.engines.generation import GenerationEngine, Tone, extract_keywords
-from jobsearch.engines.generation.ats import requirement_coverage, requirement_keywords
+from jobsearch.engines.generation.ats import (
+    effective_requirements,
+    requirement_coverage,
+    requirement_keywords,
+)
 
 
 def test_extract_keywords_finds_tech_terms():
@@ -38,6 +42,20 @@ def test_requirement_coverage_scores_sentence_requirements():
 def test_requirement_coverage_empty_when_no_concrete_requirements():
     assert requirement_coverage("anything", []) == (100.0, [])
     assert requirement_coverage("anything", ["Strong communication and teamwork abilities"])[0] == 100.0
+
+
+def test_effective_requirements_falls_back_to_description():
+    # usable requirements → kept as-is
+    reqs = ["Python", "Kubernetes"]
+    assert effective_requirements(reqs, "any description") == reqs
+    # no usable requirements → mine concrete skills from the description
+    mined = effective_requirements([], "We run Python microservices on Kubernetes and AWS.")
+    assert "Python" in mined and "Kubernetes" in mined and "AWS" in mined
+    # soft requirements that name no concrete skill also fall back to the description
+    soft = effective_requirements(["Thrive in a fast-paced team"], "Docker and Terraform daily.")
+    assert "Docker" in soft and "Terraform" in soft
+    # nothing to go on → empty (no fabricated gap)
+    assert effective_requirements([], "") == []
 
 
 def test_generate_resume_is_tailored_and_scored(profile, matching_job):

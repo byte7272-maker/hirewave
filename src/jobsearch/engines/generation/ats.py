@@ -134,6 +134,25 @@ def requirement_keywords(requirements: Iterable[str]) -> list[str]:
     return out
 
 
+def effective_requirements(requirements: Iterable[str], description: str = "") -> list[str]:
+    """The requirement list to score keyword coverage against, with a fallback.
+
+    Many ingested postings carry no usable parsed ``requirements`` (the body was never
+    captured into them, or they're all soft sentences naming no concrete skill). In that
+    case keyword-gap analysis would silently do nothing. So when the requirements yield no
+    concrete keywords, fall back to the skills mined from the job **description** — giving
+    real signal from the posting text the user is actually targeting.
+
+    Returns the original requirements when they're usable, else description-mined skills,
+    else an empty list (nothing to score — honest silence, not a fabricated gap)."""
+    reqs = [r for r in (requirements or []) if (r or "").strip()]
+    if requirement_keywords(reqs):
+        return reqs
+    from jobsearch.engines.sourcing.skills import extract_skills
+
+    return extract_skills(description or "", limit=15)
+
+
 def requirement_coverage(resume_text: str, requirements: Iterable[str]) -> tuple[float, list[str]]:
     """(coverage %, missing keywords) of a résumé against a job's requirements, matched on the
     salient keywords from :func:`requirement_keywords` rather than whole-sentence containment.

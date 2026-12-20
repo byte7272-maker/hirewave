@@ -203,6 +203,14 @@ class ResumeRevision(DomainModel):
     resume_id: str
     instruction: str
     preview: str = ""  # the revised résumé text
+    # Honesty guardrail: figures the rewrite introduced that weren't in the original —
+    # the user should verify these before applying (a structural check, not just a prompt).
+    warnings: list[str] = Field(default_factory=list)
+    # Before→after keyword-coverage delta vs the target job (None when no job given).
+    ats_before: Optional[float] = None   # % of the job's key requirements the original covered
+    ats_after: Optional[float] = None    # …and the revision
+    ats_delta: Optional[float] = None    # after − before (positive = tailoring helped)
+    newly_covered: list[str] = Field(default_factory=list)  # requirements the revision now surfaces
 
 
 class CoverLetterReview(DomainModel):
