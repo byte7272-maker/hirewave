@@ -54,6 +54,12 @@ INTENTS = {
     # the assistant's remembered PENDING offers across the app — recite them (list_pending →
     # GET /assistant/pending-offers) or drop them (dismiss_pending → .../dismiss).
     "list_pending", "dismiss_pending",
+    # CAMPAIGNS the assistant can drive for the user. create_campaign INITIATES a curated push
+    # (creating one is ungated — "create freely"); campaign_autoapply turns its automation on/off
+    # (turning ON is authority-gated → the user must confirm, and it still queues each job for
+    # per-application approval); campaign_version_plan suggests which résumé version to use per job
+    # and shows where each version was applied (read-only).
+    "create_campaign", "campaign_autoapply", "campaign_version_plan",
     "report_state", "ask", "unknown",
 }
 
@@ -623,6 +629,56 @@ def _strengthen_resume(t: str) -> Optional[IntentResult]:
                 "stronger", "better", "more", "qualified", "competitive", "marketable"):
             slots["role"] = tgt
     return IntentResult("strengthen_resume", 0.9, slots)
+
+
+_CAMPAIGN_RE = re.compile(r"\bcampaigns?\b", re.I)
+_CAMP_VERSION_RE = re.compile(
+    r"\b(which|what|best)\b[^.?!]*\b(version|r\xe9sum\xe9s?|resumes?)\b"
+    r"|\b(resume|r\xe9sum\xe9) version\b|\bversion plan\b"
+    r"|\b(suggest|recommend|pick|choose)\b[^.?!]*\b(version|r\xe9sum\xe9|resume)\b"
+    r"|\b(tailor|tailoring)\b[^.?!]*\bcampaign\b"
+    r"|\bcampaign\b[^.?!]*\b(tailor|tailoring|which version|resume version)\b"
+    r"|\bwhere\b[^.?!]*\b(version|r\xe9sum\xe9|resume)\b[^.?!]*\b(appl\w*|used|went)\b",
+    re.I,
+)
+_CAMP_AUTO_RE = re.compile(r"\bauto[\s-]?appl(?:y|ies|ying)\b|\bautomate\b|\bapply (?:for me|automatically)\b", re.I)
+_CAMP_OFF_RE = re.compile(r"\b(off|stop|disable|pause|turn it off|don'?t|no longer)\b", re.I)
+_CAMP_CREATE_RE = re.compile(r"\b(create|start|launch|set ?up|kick off|begin|make|spin up|new)\b", re.I)
+_CAMP_NAME_RE = re.compile(r"\b(?:called|named|titled)\s+[\"']?(.+?)[\"']?\s*[.?!]?$", re.I)
+_CAMP_GOAL_RE = re.compile(r"\bfor\s+(.+?)\s*[.?!]?$", re.I)
+
+
+def _campaign_action(t: str, context: dict) -> Optional[IntentResult]:
+    """Campaign actions the assistant drives for the user. Permission model (P: create-freely,
+    gate-automation): creating a campaign and reading a version plan are ungated; turning its
+    auto-apply ON is authority-gated (``campaign_autoapply`` → ``authorize_external_task`` → the
+    client must get an explicit yes). Requires the word "campaign" OR being on the campaigns page,
+    so these never fire on generic apply/résumé talk."""
+    on_camp = "campaign" in str((context or {}).get("section") or (context or {}).get("page") or "").lower()
+    if not _CAMPAIGN_RE.search(t) and not on_camp:
+        return None
+    # suggest which saved résumé version / tailoring to use for the campaign (read-only)
+    if _CAMP_VERSION_RE.search(t):
+        return IntentResult("campaign_version_plan", 0.88, {})
+    # turn the campaign's auto-apply on / off (gated → confirm on ON)
+    if _CAMP_AUTO_RE.search(t):
+        return IntentResult("campaign_autoapply", 0.86, {"on": not bool(_CAMP_OFF_RE.search(t))})
+    # create / initiate a campaign (ungated — create freely)
+    if _CAMPAIGN_RE.search(t) and _CAMP_CREATE_RE.search(t):
+        slots: dict[str, Any] = {}
+        m = _CAMP_NAME_RE.search(t)
+        if m:
+            nm = re.sub(r"\s+campaign\b.*$", "", m.group(1).strip(), flags=re.I).strip()
+            if 2 <= len(nm) <= 60:
+                slots["name"] = nm
+        else:
+            g = _CAMP_GOAL_RE.search(t)
+            if g:
+                goal = g.group(1).strip()
+                if 2 <= len(goal) <= 80 and goal.lower() not in ("me", "my campaign", "a campaign"):
+                    slots["goal"] = goal
+        return IntentResult("create_campaign", 0.85, slots)
+    return None
 
 
 def _match_playbook(text: str) -> Optional[str]:
@@ -1754,6 +1810,15 @@ def _deterministic(text: str, context: dict) -> IntentResult:
     if _page_summary(t):
         return IntentResult("report_state", 0.9, {"field": "page"})
 
+    # campaign actions (create / turn automation on·off / which résumé version) — require the word
+    # "campaign" or the campaigns page, and run BEFORE the state-question + answer + playbook
+    # matchers so "which résumé version for my campaign" resolves to the version plan (not the
+    # "which version is this" state query) and "start a campaign" initiates (not the walk-into-UI
+    # playbook). Never fires on generic apply/résumé talk.
+    ca = _campaign_action(t, context)
+    if ca is not None:
+        return ca
+
     # factual state question ("what version is this?", "what's my score", "how many
     # matches do I have?") — ANSWER it; don't navigate or highlight. Checked before the
     # fuzzy playbook/selection matchers so a question isn't mistaken for a command.
@@ -1916,6 +1981,15 @@ _INTENT_HELP: dict[str, str] = {
                        "'get this job's details', 'fill in this job'. The assistant opens the "
                        "page; the USER clears any login/captcha; then it reads + applies the "
                        "page. For a posting that's only a title/placeholder. NOT a web search.",
+    "create_campaign": "create / start / launch / set up a job-search CAMPAIGN (a curated, "
+                       "goal-oriented apply push). slots: name, goal. Creating one is fine without "
+                       "asking; turning on its automation is a SEPARATE, gated step.",
+    "campaign_autoapply": "turn a campaign's AUTO-APPLY automation on or off. slot: on (true/false). "
+                          "Turning it ON needs the user's explicit yes; even on, it only queues each "
+                          "job for per-application approval and never auto-submits.",
+    "campaign_version_plan": "for the user's campaign, suggest WHICH saved résumé version to use "
+                             "for each job (reuse a fitting version / tailor a new one / apply "
+                             "as-is) and show where each version was already applied. Read-only.",
     "list_pending": "recite the assistant's remembered PENDING offers / actions still waiting "
                     "('what's pending', 'anything waiting on me', 'what did I leave open').",
     "dismiss_pending": "drop a remembered pending offer the user decided against ('clear "
@@ -1975,6 +2049,16 @@ _LLM_FEWSHOT: list[tuple[str, str, dict]] = [
     ("how can i make my skillset stronger", "strengthen_resume", {}),
     ("what would make me a stronger candidate for product management", "strengthen_resume", {"role": "product management"}),
     ("do i need a degree to become a software engineer", "strengthen_resume", {"role": "software engineer"}),
+    ("start a campaign for remote backend roles", "create_campaign", {"goal": "remote backend roles"}),
+    ("create a campaign called Spring Search", "create_campaign", {"name": "Spring Search"}),
+    ("set up a job campaign for me", "create_campaign", {}),
+    ("kick off an application campaign", "create_campaign", {}),
+    ("which résumé version should I use for my campaign", "campaign_version_plan", {}),
+    ("suggest resume versions for my campaign jobs", "campaign_version_plan", {}),
+    ("which of my saved versions fits each campaign job", "campaign_version_plan", {}),
+    ("turn on auto-apply for my campaign", "campaign_autoapply", {"on": True}),
+    ("let the campaign apply for me", "campaign_autoapply", {"on": True}),
+    ("stop auto applying on my campaign", "campaign_autoapply", {"on": False}),
     ("what's the weather tomorrow", "ask", {}),
     ("what's the capital of Mongolia", "ask", {}),
     ("who won the game last night", "ask", {}),
@@ -1982,7 +2066,8 @@ _LLM_FEWSHOT: list[tuple[str, str, dict]] = [
 ]
 
 #: Slot keys we accept back from the model (anything else is dropped).
-_LLM_SLOT_KEYS = {"section", "playbook", "voice", "rate", "index", "query", "location", "target", "doc"}
+_LLM_SLOT_KEYS = {"section", "playbook", "voice", "rate", "index", "query", "location", "target",
+                  "doc", "name", "goal", "on"}
 
 
 def _coerce_intent(raw_intent: str) -> Optional[str]:
@@ -2214,6 +2299,7 @@ _PLAYBOOK_LABEL = {
     "upload": "uploading a document", "download": "the download options",
     "design": "the design options", "tailor": "tailoring your document",
     "practice": "interview practice", "bullets": "the work-highlights workshop",
+    "campaign": "starting a campaign",
 }
 #: Human labels for report_state fields.
 _FIELD_LEAD = {
@@ -2250,6 +2336,22 @@ def _reply_for(result: "IntentResult", context: dict) -> str:
         return ("Getting you expert help is coming soon — I'll be able to connect you with "
                 "recruiters, HR pros, and hiring managers for advice and content. It's not "
                 "live yet, but it's on the way; I'll let you know when it's ready.")
+    if intent == "create_campaign":
+        nm = str(slots.get("name") or "").strip()
+        goal = str(slots.get("goal") or "").strip()
+        if nm:
+            return f"Starting your '{nm}' campaign — I'll suggest jobs that fit and which résumé version to use."
+        if goal:
+            return f"Starting a campaign for {goal} — I'll suggest in-scope jobs to add."
+        return "Starting a campaign — I'll suggest jobs that fit your goals to add to it."
+    if intent == "campaign_autoapply":
+        if slots.get("on") is False:
+            return "Turning off your campaign's auto-apply."
+        return ("Before I turn on auto-apply for your campaign: even on, it only queues each job for "
+                "your approval — nothing is submitted without your yes. Want me to turn it on?")
+    if intent == "campaign_version_plan":
+        return ("Let me suggest which saved résumé version to use for each job in your campaign — "
+                "reuse one that fits, tailor a new one for a gap, and show where each has been applied.")
     if intent == "list_pending":
         return "Let me check what's still pending for you."
     if intent == "dismiss_pending":

@@ -1197,3 +1197,43 @@ def test_web_offer_yes_resolves_via_pending():
     # the offer arms as pending; a "yes" then resolves to web_search server-side
     r = interpret("yes", context={"pending": {"intent": "web_search", "slots": {"query": "capital of Mongolia"}}})
     assert r.intent == "web_search" and r.slots.get("query") == "capital of Mongolia"
+
+
+# --- campaigns: promote / walk through / initiate (create-freely, gate automation) ----------
+@pytest.mark.parametrize("utterance,intent,slots", [
+    ("start a campaign for remote backend roles", "create_campaign", {"goal": "remote backend roles"}),
+    ("create a campaign called Spring Search", "create_campaign", {"name": "spring search"}),
+    ("set up a job campaign for me", "create_campaign", {}),
+    ("kick off an application campaign", "create_campaign", {}),
+    ("which resume version should I use for my campaign", "campaign_version_plan", {}),
+    ("suggest resume versions for my campaign jobs", "campaign_version_plan", {}),
+    ("where was each version applied in my campaign", "campaign_version_plan", {}),
+    ("turn on auto-apply for my campaign", "campaign_autoapply", {"on": True}),
+    ("let the campaign apply for me", "campaign_autoapply", {"on": True}),
+    ("stop auto applying on my campaign", "campaign_autoapply", {"on": False}),
+])
+def test_campaign_action_intents(utterance, intent, slots):
+    r = interpret(utterance, context={})
+    assert r.intent == intent
+    for k, v in slots.items():
+        assert r.slots.get(k) == v
+
+
+def test_campaign_version_plan_fires_on_the_campaigns_page_without_the_word():
+    # on the campaigns page, "which version should I use" is a version-plan ask (no "campaign" word)
+    r = interpret("which version should I use", context={"section": "campaigns"})
+    assert r.intent == "campaign_version_plan"
+
+
+def test_campaign_matchers_do_not_steal_non_campaign_phrases():
+    # the campaign matchers require the word "campaign" (or the campaigns page) — generic
+    # résumé/automation talk is untouched.
+    assert interpret("what version is this", context={}).intent == "report_state"
+    assert interpret("set up auto apply", context={}).intent == "start_playbook"
+    assert interpret("tailor my resume", context={}).intent == "start_playbook"
+
+
+def test_turn_on_campaign_autoapply_reply_asks_before_enabling():
+    # the spoken lead-in makes the gate explicit: it asks before enabling and promises approval-gated
+    r = interpret("turn on auto-apply for my campaign", context={})
+    assert "approval" in r.reply.lower() and "?" in r.reply

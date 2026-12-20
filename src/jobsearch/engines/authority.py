@@ -193,6 +193,11 @@ INTENT_TO_ACTION: dict[str, str] = {
     "doc_format_edit": "edit_document",
     "refresh_metric": "edit_document",
     "apply": "submit_application",
+    # Turning a campaign's auto-apply ON authorizes a standing external task → ask-tier (the client
+    # must get an explicit yes). create_campaign / campaign_version_plan are NOT listed: creating a
+    # campaign and reading a version plan are ungated ("create freely"). The automation still never
+    # auto-submits — every job it queues waits on per-application approval.
+    "campaign_autoapply": "authorize_external_task",
 }
 
 #: ``start_playbook`` carries the real action in its ``playbook`` slot; resolve through this.

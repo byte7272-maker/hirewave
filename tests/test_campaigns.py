@@ -246,8 +246,9 @@ def test_api_requires_auth():
 # ---- NLU: the assistant understands campaign asks -------------------------
 def test_campaign_intents_are_understood():
     from jobsearch.engines.assistant.intent import interpret
+    # "start a campaign" now INITIATES one (create-freely) rather than only walking into the UI.
     start = interpret("start a campaign")
-    assert start.intent == "start_playbook" and start.slots.get("playbook") == "campaign"
+    assert start.intent == "create_campaign"
     nav = interpret("take me to my campaign")
     assert nav.intent == "navigate" and nav.slots.get("section") == "campaigns"
 
