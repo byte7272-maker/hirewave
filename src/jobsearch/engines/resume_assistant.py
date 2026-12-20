@@ -386,6 +386,26 @@ def _unbacked_skills(base: str, preview: str, known_skills: list[str]) -> list[s
     return out
 
 
+def _role_relevant_confirmed(job, known_skills: list[str]) -> list[str]:
+    """Skills the job requires AND the candidate has confirmed — the ones a tailor should make sure
+    end up in the Skills section (honest, and what ATS scans). Preserves the confirmed display form."""
+    if not job or not known_skills:
+        return []
+    from jobsearch.engines.generation.ats import effective_requirements, requirement_keywords
+
+    req = {k.lower() for k in requirement_keywords(
+        effective_requirements(getattr(job, "requirements", []) or [],
+                               getattr(job, "description", "") or ""))}
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in known_skills:
+        k = (s or "").strip().lower()
+        if k in req and k not in seen:
+            seen.add(k)
+            out.append(s)
+    return out
+
+
 def _revise_system(known_skills: list[str]) -> str:
     """The revise system prompt. With confirmed skills, relax the 'only facts present' clause to
     permit surfacing those skills (but nothing beyond them)."""
@@ -1235,12 +1255,21 @@ class ResumeAssistant:
             raise ValueError("an instruction is required (e.g. 'make it more concise')")
         if not base:
             raise ValueError("this résumé has no text to revise")
+        # Skills the ROLE requires that the candidate has CONFIRMED they hold: the rewrite should
+        # ensure the Skills section lists these (honest — the user confirmed them; and it's exactly
+        # what ATS scans). Without this explicit direction the model stays conservative and leaves a
+        # genuinely-qualified candidate's skills off, so tailoring shows no improvement.
+        must_list = _role_relevant_confirmed(job, known_skills) if job else []
         prompt = (
             f"Instruction: {instruction}\n"
             + (f"Target role: {job.title} at {job.company}\n" if job else "")
             + (f"\nConfirmed skills the candidate holds — surface any the role calls for, phrased "
                f"truthfully, but never add a skill beyond this list or the résumé: "
                f"{', '.join(known_skills)}\n" if known_skills else "")
+            + (f"\nThe role requires these skills, which the candidate has CONFIRMED they hold — "
+               f"ensure the Skills section lists each one (they are genuine). Do NOT fabricate "
+               f"experience bullets or metrics for them; listing them under Skills is enough: "
+               f"{', '.join(must_list)}\n" if must_list else "")
             + f"\nCurrent resume:\n{base[:6000]}\n\nRewrite it accordingly."
         )
         try:

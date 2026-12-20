@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
 from jobsearch.engines.generation.ats import effective_requirements, requirement_keywords
+from jobsearch.engines.sourcing.skills import is_known_skill
 
 _MAX_POINTS = 6
 
@@ -37,7 +38,8 @@ def claimable_skills(
     seen: set[str] = set()
     for kw in requirement_keywords(effective_requirements(requirements or [], description or "")):
         k = kw.strip().lower()
-        if k and k not in have and k not in seen:
+        # concrete skills only — a job title ("IT director") or boilerplate isn't a skill to attest
+        if k and k not in have and k not in seen and is_known_skill(kw):
             seen.add(k)
             out.append(kw)
     return out

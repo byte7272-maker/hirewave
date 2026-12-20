@@ -184,6 +184,28 @@ def test_revise_surfaces_confirmed_skills_and_lifts_ats():
     assert rev.warnings == []   # the surfaced skills were confirmed → not flagged
 
 
+def test_revise_directs_confirmed_required_skills_into_the_prompt():
+    # The rewrite prompt must explicitly tell the model to list confirmed skills the role requires,
+    # otherwise a conservative model leaves a qualified candidate's skills off (observed live).
+    captured = {}
+
+    class _Capture:
+        def complete(self, prompt, system="", max_tokens=0):
+            captured["prompt"] = prompt
+            return "- Led backend services\n## Skills\n- Python, Kubernetes"
+
+    r = _resume("- Led backend services")
+    job = JobPosting(title="Platform Lead", company="Acme", requirements=["Python", "Kubernetes"])
+    ra = ResumeAssistant()
+    ra.llm = _Capture()
+    ra.revise(r, "tailor", job=job, known_skills=["Python", "Kubernetes", "French"])
+    # only the confirmed skills the ROLE requires are pushed into the Skills section
+    assert "ensure the Skills section lists each" in captured["prompt"]
+    assert "Python" in captured["prompt"] and "Kubernetes" in captured["prompt"]
+    # a confirmed skill the role does NOT require isn't force-listed
+    assert "French" not in captured["prompt"].split("ensure the Skills section lists each")[1]
+
+
 def test_revise_flags_skills_it_surfaced_that_were_not_confirmed():
     # The structural companion to the figures guardrail: a skill in the rewrite that's neither in
     # the original nor the confirmed list is flagged, so you never silently claim it.

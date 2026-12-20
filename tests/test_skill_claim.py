@@ -20,6 +20,13 @@ def test_claimable_skills_are_job_requirements_minus_what_you_have():
     assert "Python" not in claim and "Agile" not in claim
 
 
+def test_claimable_skills_drops_job_titles_and_boilerplate():
+    # "IT director" is a verbatim short requirement but a job title, not a skill to attest.
+    claim = claimable_skills(
+        ["IT director", "Python", "Bachelor's degree required"], "", evidenced=[])
+    assert claim == ["Python"]
+
+
 def test_claimable_skills_fall_back_to_the_description():
     # no parsed requirements → mine the description so there's still something to attest
     claim = claimable_skills([], "We run Python on Kubernetes and Docker.", evidenced=["Python"])
