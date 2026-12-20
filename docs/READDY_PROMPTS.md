@@ -11313,3 +11313,146 @@ actually matching, which they paste themselves. One new endpoint already returns
 - `gaps_to_develop` appears in a clearly separate, muted "worth building" section — never merged into
   the skills to paste — and is rendered verbatim from the API (no front-end filtering).
 - A brand-new user with no matches still gets a sensible skills list and an honest "no matches yet" note.
+
+## P384 — Résumé revise: show the honesty check + the before→after ATS gain
+
+**Why:** The AI résumé rewrite (`POST /api/v1/resumes/{id}/revise`) now returns two new, trust-building
+signals alongside the `preview`. Surface them so the user (a) catches any numbers the rewrite
+introduced and (b) sees whether tailoring actually improved their ATS fit. These are additive fields —
+an existing revise screen keeps working; just render them when present.
+
+**Data (new fields on the revise response):**
+
+```jsonc
+{
+  "preview": "…the revised résumé text…",
+  "warnings": [                         // honesty guardrail — usually empty
+    "This rewrite introduces figures that weren't in your original: 35%, $2M. Verify each is accurate — don't keep any you can't support."
+  ],
+  "ats_before": 33.3,                   // % of the job's key requirements the ORIGINAL covered
+  "ats_after": 100.0,                   // …and the revision (null when revised without a target job)
+  "ats_delta": 66.7,                    // after − before (positive = tailoring helped)
+  "newly_covered": ["Kubernetes","Terraform"]  // requirements the revision now surfaces
+}
+```
+
+**UI — on the revise/preview screen:**
+1. **Honesty check** — when `warnings` is non-empty, show each as a prominent **caution banner** above
+   or beside the preview (amber, a "verify this" icon). This is the one thing the user must not miss:
+   the rewrite added figures (or an unconfirmed skill) that weren't in their source, and they need to
+   confirm each before applying. Do NOT auto-strip them — just flag. When `warnings` is empty, show
+   nothing (optionally a quiet "No invented figures detected" reassurance).
+2. **ATS gain** — when `ats_after` is non-null, show a small before→after stat near the Apply button:
+   **"ATS keyword coverage: 33% → 100% (+67)"**, using `ats_before`/`ats_after`/`ats_delta`. Colour the
+   delta green when positive, neutral/grey when 0, amber when negative (the rewrite dropped coverage —
+   worth attention). If `newly_covered` is non-empty, list them as chips: **"Now surfaces: Kubernetes,
+   Terraform."**
+3. When the user revised **without** a target job, `ats_*` are null and `newly_covered` is empty —
+   render only the preview (+ any warnings); omit the ATS stat entirely.
+
+**Rules:**
+- Nothing is saved on revise — it's a preview. Applying it stays an explicit user action (PUT the
+  preview back as `rendered_text`), unchanged by this.
+- The warning text is server-authored; render it verbatim, don't paraphrase or soften it.
+- Never present `ats_delta` as a guarantee of getting the job — it's keyword coverage against this one
+  posting, nothing more. A short caption ("keyword match for this posting") keeps it honest.
+
+### Acceptance
+- A rewrite that invents a metric shows an amber verify-this banner naming the exact figures.
+- A rewrite with no new numbers shows no warning.
+- With a target job, the screen shows "ATS coverage X% → Y% (±Z)" and the newly-covered chips.
+- Revising without a job shows the preview alone — no ATS stat, no empty chips.
+
+## P388 — Claim skills you actually have: the required-skills + attest flow
+
+**Why:** Job postings over-list technologies and expect varying depth; a candidate often genuinely
+holds a required skill their résumé didn't happen to spell out. Silently dropping it under-sells them;
+inventing it is dishonest. So we **surface the job's required skills, let the user tick the ones they
+truly have, save those to their profile**, and then tailoring can surface them and ATS counts them. The
+user's confirmation is the evidence — nothing is ever claimed on their behalf.
+
+**Data:**
+- `GET /api/v1/users/me/claimable-skills?job_id={id}&resume_id={optional}`
+```jsonc
+{
+  "job_posting_id": "job_…",
+  "job_title": "Staff IT Director",
+  "already_have": ["Service Delivery","Incident Management"],       // evidenced (profile + résumé) — reassurance
+  "claimable": ["Python","SQL","AWS","Kubernetes","Docker","Agile"] // required, NOT yet evidenced → candidates to attest
+}
+```
+- `POST /api/v1/users/me/skills/attest` body `{ "skills": ["Python","AWS"] }` → returns the updated
+  profile (its `skills` now include them). Merge/idempotent — re-attesting is harmless.
+
+**UI — on the job detail view and/or the "Tailor to this job" flow:**
+1. A section headed **"Skills this role asks for that aren't on your résumé yet."** Render each
+   `claimable` item as an **unchecked** checkbox/toggle (chips with a checkbox work well). Caption:
+   *"Postings over-list tech and expect varying depth. Tick the ones you genuinely have — we'll add them
+   to your profile and surface them when tailoring. We never claim anything for you."*
+2. Each claimable skill has a small **"Prep"** / **"Speak to this"** affordance that opens the
+   foundational talking points (see P389).
+3. A subtle line for `already_have`: *"You're already covered on: Service Delivery, Incident Management…"*
+   (muted, collapsible; reassurance, not action).
+4. A primary **"Add the ones I have"** button → `POST /me/skills/attest` with the ticked skills. On
+   success those chips move into an **"Added to your profile ✓"** state, and show a follow-up CTA:
+   **"Re-tailor to surface them →"** that re-runs the résumé revise against this job (then P384's ATS
+   before→after shows the lift).
+
+**Rules (honesty is the whole point):**
+- **Never pre-check any box.** Attest only exactly what the user ticks. No "select all" that
+  auto-confirms — the user must choose each.
+- Only attest skills from `claimable`; never send free-text or `already_have` items.
+- Copy must make clear these are skills *they confirm they have* — never phrase it as "add these to look
+  better." If they don't have it, they leave it unticked (and can open Prep to learn it).
+- After attesting, surface the **re-tailor** CTA so the benefit is visible; don't silently rewrite the
+  résumé.
+- When `claimable` is empty, show nothing (or a quiet *"Your profile already covers this role's skills"*).
+
+### Acceptance
+- Opening a job shows its required-but-unclaimed skills as unchecked options with honest "tick what you
+  truly have" copy.
+- Nothing is attested until the user ticks items and confirms; boxes are never pre-checked.
+- After confirming, the ticked skills show as added and a "Re-tailor to surface them" action appears.
+- A job the user is already covered for shows no attest section (or a quiet reassurance).
+
+## P389 — "Speak to this skill": foundational interview prep
+
+**Why:** Once a user confirms (or is considering) a required skill, they want to be able to speak to it
+credibly in an interview — the foundations, not a fabricated project. This gives them honest,
+foundational prep per skill.
+
+**Data:** `POST /api/v1/users/me/skill-prep` body `{ "skill": "Kubernetes", "job_posting_id": "job_…" }`
+(job id optional — tailors the framing to the role)
+```jsonc
+{
+  "skill": "Kubernetes",
+  "summary": "Container orchestration — what it is and why it matters for this role.",
+  "talking_points": ["What it is and the problem it solves","Core concepts & workflow","A real example from your work","How it fits the rest of the stack","A common pitfall and how you'd handle it"],
+  "interview_angle": "Open with a real situation where you used it, then the result — depth over buzzwords.",
+  "grounded": true   // true = LLM-written; false = a generic scaffold (still honest)
+}
+```
+
+**UI — a lightweight "Prep" panel/drawer opened from any skill (claimable list in P388, a job's gap
+skills, or an attested skill):**
+1. **Header:** the `skill` name + a one-line `summary`.
+2. **"Be ready to speak to:"** render `talking_points` as a checklist the user can tick off as they study.
+3. **"How to frame it:"** the `interview_angle`, styled as a tip.
+4. A gentle honesty note: *"Foundations to speak to this credibly — it teaches the basics, it doesn't
+   invent your experience. Only claim it if it's genuinely yours."* When `grounded` is `false`, add a
+   quiet *"general prep"* tag so the user knows it's a generic scaffold rather than role-tuned.
+5. Optional CTA when opened from P388's claimable list: **"I do have this — add it"** →
+   `POST /me/skills/attest` for that one skill.
+
+**Rules:**
+- This is **learning/prep only** — it must never be presented as, or wired into, a claim of experience.
+  Reading the prep doesn't attest the skill; only the explicit attest action does.
+- Render `talking_points` verbatim; don't embellish them into claims about the user.
+- Keep the panel dismissible and non-blocking; it's a study aid beside the main flow.
+
+### Acceptance
+- Any skill offers a "Speak to this" action that returns a summary, foundational talking points, and a
+  framing tip.
+- The panel clearly reads as *prep*, never as a claim; opening it doesn't change the profile.
+- When `grounded` is false, the UI marks it as general prep.
+- From a claimable skill, "I do have this — add it" attests that single skill.
