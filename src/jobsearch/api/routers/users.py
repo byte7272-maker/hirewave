@@ -240,11 +240,7 @@ def skill_prep_endpoint(body: SkillPrepRequest, user: CurrentUser, state: StateD
         role = (prefs.target_roles[0] if prefs and prefs.target_roles else "")
     from jobsearch.engines.skill_claim import skill_talking_points
 
-    dbg: list = [] if getattr(body, "debug", False) else None
     prep = skill_talking_points(
-        skill, role=role, llm=getattr(state.resume_assistant, "premium", None), debug=dbg
+        skill, role=role, llm=getattr(state.resume_assistant, "premium", None)
     )
-    out = prep.to_dict()
-    if dbg is not None:
-        out["_debug"] = dbg
-    return out
+    return prep.to_dict()

@@ -64,7 +64,7 @@ class SkillPrep:
         }
 
 
-def skill_talking_points(skill: str, *, role: str = "", llm=None, debug: Optional[list] = None) -> SkillPrep:
+def skill_talking_points(skill: str, *, role: str = "", llm=None) -> SkillPrep:
     """Foundational talking points for ``skill`` so the user can speak to it in an interview.
 
     This is learning/prep scaffolding — it never claims the user has done anything specific; it
@@ -73,25 +73,22 @@ def skill_talking_points(skill: str, *, role: str = "", llm=None, debug: Optiona
     skill = (skill or "").strip()
     if not skill:
         return SkillPrep()
-    if debug is not None:
-        debug.append({"llm_type": type(llm).__name__ if llm is not None else None})
     if llm is not None:
         try:
             out = llm.complete(
                 (f"Target role: {role}\n" if role else "")
                 + f"Skill to prepare for: {skill}\n\n"
                 "The candidate wants to speak credibly about this skill in an interview. Return ONLY "
-                "JSON with keys: summary (1-2 plain sentences on what it is and why it matters for the "
-                "role), talking_points (4-6 foundational points they should be ready to discuss, each a "
-                "short string), interview_angle (one sentence on how to frame their own experience "
-                "when asked). Teach the foundations — do NOT fabricate any specific experience, "
-                "project, metric, or employer for the candidate.",
+                "JSON (no markdown, no code fence) with keys: summary (1-2 plain sentences on what it "
+                "is and why it matters for the role), talking_points (4-6 foundational points they "
+                "should be ready to discuss, each ONE short sentence of at most ~18 words), "
+                "interview_angle (one sentence on how to frame their own experience when asked). Keep "
+                "every field concise. Teach the foundations — do NOT fabricate any specific "
+                "experience, project, metric, or employer for the candidate.",
                 system="You are an interview coach. You give foundational, honest prep on a skill so a "
                        "candidate can speak to it — never inventing their experience. Output only JSON.",
-                max_tokens=600,
+                max_tokens=1200,
             )
-            if debug is not None:
-                debug.append({"raw_len": len(out or ""), "raw_head": (out or "")[:400]})
             data = json.loads(_json_object(out))
             points = [str(p).strip() for p in (data.get("talking_points") or []) if str(p).strip()]
             prep = SkillPrep(
@@ -103,9 +100,8 @@ def skill_talking_points(skill: str, *, role: str = "", llm=None, debug: Optiona
             )
             if prep.summary or prep.talking_points:
                 return prep
-        except Exception as exc:  # noqa: BLE001 - never break on the LLM
-            if debug is not None:
-                debug.append({"error": repr(exc)})
+        except Exception:  # noqa: BLE001 - never break on the LLM
+            pass
     # Deterministic scaffold — generic but honest (claims nothing about the user).
     return SkillPrep(
         skill=skill,
@@ -124,8 +120,53 @@ def skill_talking_points(skill: str, *, role: str = "", llm=None, debug: Optiona
 
 
 def _json_object(text: str) -> str:
-    """Best-effort extraction of the first JSON object from an LLM response."""
+    """Best-effort extraction of a JSON object from an LLM response.
+
+    Handles the two ways a chat model breaks ``json.loads``: it wraps the object in a ```json code
+    fence, and — when it's verbose and hits the token cap — it truncates mid-object with no closing
+    brace. We slice to the outermost braces when they're both present; otherwise we balance the
+    open brackets from the first ``{`` so a truncated response still yields the complete fields."""
     s = (text or "").strip()
+    # Drop a surrounding ```json ... ``` (or ``` ... ```) fence.
+    if s.startswith("```"):
+        s = s[3:]
+        if s[:4].lower() == "json":
+            s = s[4:]
+        if s.rstrip().endswith("```"):
+            s = s.rstrip()[:-3]
+        s = s.strip()
     start = s.find("{")
+    if start == -1:
+        return s
     end = s.rfind("}")
-    return s[start : end + 1] if start != -1 and end > start else s
+    if end > start:
+        return s[start : end + 1]
+    # No closing brace -> truncated. Rebuild from the last complete value + balancing closers.
+    frag = s[start:]
+    stack: list[str] = []
+    in_str = esc = False
+    last_good: Optional[int] = None  # index just past a complete value at container level
+    for i, ch in enumerate(frag):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str, last_good = False, i + 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "[{":
+            stack.append(ch)
+        elif ch in "]}":
+            if stack:
+                stack.pop()
+            last_good = i + 1
+        elif ch.isdigit() or ch in "eE.+-" or ch in "aeflnrstu":  # tail of a number/true/false/null
+            last_good = i + 1
+    if last_good is None:
+        return frag
+    repaired = frag[:last_good].rstrip().rstrip(",")
+    closers = "".join("]" if c == "[" else "}" for c in reversed(stack))
+    return repaired + closers

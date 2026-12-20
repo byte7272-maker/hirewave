@@ -53,6 +53,39 @@ def test_skill_prep_uses_llm_when_available():
     assert "Pods" in prep.talking_points and prep.summary == "Container orchestration."
 
 
+def test_skill_prep_parses_markdown_fenced_json():
+    # Real models often wrap the object in a ```json fence — it must still parse (not fall back).
+    class _LLM:
+        def complete(self, prompt, system="", max_tokens=0):
+            return ('```json\n{"summary":"Container orchestration.","talking_points":'
+                    '["Pods","Services"],"interview_angle":"Lead with a rollout."}\n```')
+
+    prep = skill_talking_points("Kubernetes", llm=_LLM())
+    assert prep.grounded is True and prep.summary == "Container orchestration."
+    assert prep.talking_points == ["Pods", "Services"]
+
+
+def test_skill_prep_salvages_truncated_json():
+    # A verbose model can hit the token cap and truncate mid-object (no closing brace) — we salvage
+    # the complete fields rather than dropping to the generic scaffold.
+    class _LLM:
+        def complete(self, prompt, system="", max_tokens=0):
+            return ('```json\n{"summary":"Automates container deployment and scaling.",'
+                    '"talking_points":["What it is and the problem it solves",'
+                    '"Pods, services and deployments","Scaling and self-healing",'
+                    '"A rollout you were part')  # cut off mid-string, no closing ] or }
+
+    prep = skill_talking_points("Kubernetes", llm=_LLM())
+    assert prep.grounded is True
+    assert prep.summary == "Automates container deployment and scaling."
+    # the three complete points survive; the truncated fourth is dropped
+    assert prep.talking_points == [
+        "What it is and the problem it solves",
+        "Pods, services and deployments",
+        "Scaling and self-healing",
+    ]
+
+
 # --- endpoints --------------------------------------------------------------
 
 def _client_and_headers():

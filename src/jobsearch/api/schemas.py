@@ -111,7 +111,6 @@ class SkillPrepRequest(BaseModel):
     """Ask for foundational talking points on a skill so the user can speak to it in an interview."""
     skill: str = ""
     job_posting_id: Optional[str] = None  # tailors the prep framing to the target role
-    debug: bool = False  # TEMP: surface the raw LLM output + parse error to diagnose the fallback
 
 
 class PreferencesUpdate(BaseModel):
