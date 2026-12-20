@@ -386,6 +386,25 @@ def _unbacked_skills(base: str, preview: str, known_skills: list[str]) -> list[s
     return out
 
 
+def _ensure_skills_listed(preview: str, must_list: list[str]) -> str:
+    """Deterministically guarantee each skill in ``must_list`` appears in the résumé — the model is
+    only ~2/3 reliable at following the 'list these' directive, so we don't leave a genuinely-
+    qualified, confirmed skill off by chance. Only adds skills already confirmed-and-required
+    (honest, no fabrication); injects just the ones missing, into the Skills section (or a new one)."""
+    text = preview or ""
+    if not must_list:
+        return text
+    missing = [s for s in must_list
+               if not re.search(rf"(?<![A-Za-z0-9]){re.escape(s)}(?![A-Za-z0-9])", text, re.I)]
+    if not missing:
+        return text
+    line = "- " + ", ".join(missing)
+    m = re.search(r"(?mi)^##\s*(?:technical\s+)?skills[^\n]*\n(?:\s*\n)?", text)
+    if m:
+        return text[: m.end()] + line + "\n" + text[m.end():]
+    return text.rstrip() + "\n\n## Skills\n\n" + line + "\n"
+
+
 def _role_relevant_confirmed(job, known_skills: list[str]) -> list[str]:
     """Skills the job requires AND the candidate has confirmed — the ones a tailor should make sure
     end up in the Skills section (honest, and what ATS scans). Preserves the confirmed display form."""
@@ -1279,6 +1298,10 @@ class ResumeAssistant:
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError("revision service is unavailable right now") from exc
         preview = preview or base
+        # Deterministic backstop: guarantee the confirmed-and-required skills are actually present
+        # (the model follows the directive only ~2/3 of the time), so a qualified candidate's ATS
+        # coverage is reliable, not a coin flip. Honest — every injected skill was confirmed.
+        preview = _ensure_skills_listed(preview, must_list)
 
         # Honesty guardrail (structural, not just the prompt): flag any impact figures the
         # rewrite introduced that weren't in the original, so the user verifies them.

@@ -206,6 +206,28 @@ def test_revise_directs_confirmed_required_skills_into_the_prompt():
     assert "French" not in captured["prompt"].split("ensure the Skills section lists each")[1]
 
 
+def test_revise_deterministically_lists_confirmed_required_skills_the_model_omitted():
+    # Even when the model ignores the directive and returns a preview WITHOUT the skills, the
+    # backstop guarantees confirmed-and-required skills appear → ATS reflects them reliably.
+    r = _resume("- Led backend services")
+    job = JobPosting(title="Platform Lead", company="Acme", requirements=["Kubernetes", "AWS"])
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Led backend services\n## Skills\n- Leadership")  # omits both skills
+    rev = ra.revise(r, "tailor", job=job, known_skills=["Kubernetes", "AWS"])
+    assert "Kubernetes" in rev.preview and "AWS" in rev.preview   # injected deterministically
+    assert rev.ats_after > rev.ats_before and set(rev.newly_covered) == {"Kubernetes", "AWS"}
+    assert rev.warnings == []   # injected skills were confirmed → no fabrication warning
+
+
+def test_revise_does_not_inject_skills_already_present():
+    r = _resume("- Led backend services")
+    job = JobPosting(title="Platform Lead", company="Acme", requirements=["Kubernetes"])
+    ra = ResumeAssistant()
+    ra.llm = _FixedLLM("- Led backend services on Kubernetes\n## Skills\n- Kubernetes")
+    rev = ra.revise(r, "tailor", job=job, known_skills=["Kubernetes"])
+    assert rev.preview.count("Kubernetes") == 2   # not duplicated by the backstop
+
+
 def test_revise_flags_skills_it_surfaced_that_were_not_confirmed():
     # The structural companion to the figures guardrail: a skill in the rewrite that's neither in
     # the original nor the confirmed list is flagged, so you never silently claim it.
