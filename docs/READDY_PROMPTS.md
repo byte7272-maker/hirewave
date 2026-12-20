@@ -11456,3 +11456,122 @@ skills, or an attested skill):**
 - The panel clearly reads as *prep*, never as a claim; opening it doesn't change the profile.
 - When `grounded` is false, the UI marks it as general prep.
 - From a claimable skill, "I do have this — add it" attests that single skill.
+
+## P390 — Campaign résumé-version plan: which version to use per job + where each was applied
+
+**Why:** A campaign is a worklist of jobs. For each one the backend now says which saved résumé
+version to use — reuse a fitting version, tailor a new one for a real gap, or apply the active résumé
+as-is — and shows which version was already applied. Surface this inside the campaign so the user
+tailors where it counts and can see where each version went, instead of guessing per job.
+
+**Data:** `GET /api/v1/campaigns/{campaign_id}/version-plan?resume_id={optional}`
+(defaults to the user's primary résumé; pass `resume_id` to plan against a different one)
+
+```jsonc
+{
+  "campaign_id": "camp_…",
+  "resume_id": "res_…",                 // "" when the user has no résumé yet
+  "items": [
+    {
+      "job_id": "job_…", "title": "Backend Engineer", "company": "Acme",
+      "fit": 87,                         // the user's fit for this job (0-100)
+      "action": "reuse",                 // reuse | tailor | as_is | applied
+      "recommendation": "Reuse your 'Backend v1' version — it already covers Python, SQL; add gRPC to fit Backend Engineer.",
+      "best_version": 1, "best_label": "Backend v1",
+      "covered": ["Python","SQL"],       // reqs the chosen version already covers
+      "missing": ["gRPC"],               // what a tailor would add
+      "gaps": ["gRPC"],                  // the fit's skill gaps
+      "applied_version": null            // or the version already applied (then action = "applied")
+    }
+  ],
+  "applied_by_version": { "1": ["job_a"], "2": ["job_b","job_c"] }  // version -> jobs it went out to
+}
+```
+
+**UI — a "Résumé versions" panel inside the campaign detail view:**
+1. A **per-job list** (one row per `items[]`), each showing the job title/company, the `fit`, and a
+   colored **action chip**:
+   - `reuse` → "Reuse v{best_version} · {best_label}" (green). Primary button **"Use this version"**
+     (sets it as the version to apply with); if `missing` is non-empty, a secondary **"Tailor to add
+     {missing…}"**.
+   - `tailor` → "Tailor a new version" (amber). Primary button **"Tailor for this job"** → opens the
+     résumé revise flow (P384) with this `job_id` as the target, so the ATS before→after and honesty
+     warnings show.
+   - `as_is` → "Active résumé fits" (neutral). Button **"Apply as-is"**.
+   - `applied` → a **"Applied · v{applied_version}"** badge (muted), no action needed.
+   Show the `recommendation` string verbatim as the row's one-line explanation, and the `covered`
+   (✓) / `missing` (+) chips.
+2. A **"Where your versions went" summary** built from `applied_by_version`: one line per version,
+   "Version 2 → Acme, Globex" (resolve job ids to company/title from `items` where present). This is
+   the "track where versions were applied" view. `version 0` = applied before the résumé had version
+   history; label it "pre-versioning" if it appears.
+3. A résumé picker (optional) that re-fetches with `?resume_id=` when the user plans against a
+   different résumé.
+
+**Rules:**
+- Render `recommendation` as-is — it's the honest, server-authored line.
+- "Use this version" / "Apply as-is" only **select** the version for the apply step; nothing is
+  submitted here (applying still goes through the normal per-application flow).
+- `tailor` deep-links to the existing revise flow; don't build a second tailoring UI.
+- When `resume_id` is "" (no résumé), show an empty state: "Add a résumé to get version suggestions."
+
+### Acceptance
+- Each worklist job shows a reuse / tailor / as-is / applied recommendation with the covered/missing
+  skills and the one-line reason.
+- "Tailor for this job" opens the revise flow targeted at that job.
+- The "Where your versions went" summary lists each version and the campaign jobs it was applied to.
+- Planning against a different résumé re-fetches and updates the rows.
+
+## P391 — Assistant drives campaigns: create, suggest versions, and gate turning on automation
+
+**Why:** The assistant (POST `/api/v1/assistant/interpret`) now understands campaign actions. It stays
+interpretation-only: it returns an `intent` + `slots` + a spoken `reply` (+ an `authority` block for
+gated actions); the FRONTEND dispatches to the real campaign endpoints. Wire the three new intents so
+the user can start and run a campaign by voice/chat, with the permission model: **create freely, gate
+automation.**
+
+**Data — the three intents and how to dispatch each:**
+
+| `intent` | `slots` | Dispatch | Gated? |
+|---|---|---|---|
+| `create_campaign` | `{name?, goal?}` | `POST /api/v1/campaigns` with `{name, goal, scope:{min_fit:70}}`, then open the new campaign and its suggestions | **No** — dispatch immediately |
+| `campaign_version_plan` | `{}` | `GET /api/v1/campaigns/{id}/version-plan` → open the P390 panel | No |
+| `campaign_autoapply` | `{on: true\|false}` | `POST /api/v1/campaigns/{id}/auto-apply` with `{on, mode:"auto", max_submits:10, daily_cap:5, require_verified:true}` | **Yes when `on:true`** — confirm first |
+
+The interpret response also carries an **`authority`** block on gated intents:
+`{ "decision": "confirm" | "run" | "refuse", "effective_tier": "ask", "action_key": "authorize_external_task", "reason": "…" }`.
+
+**UI — in the assistant handler that already dispatches intents:**
+1. **`create_campaign`** — speak `reply`, then `POST /campaigns` (title-case `name` for display if
+   present; use `goal` as the campaign goal). On 201, navigate to the campaign and auto-load its
+   `/suggestions` (and optionally the P390 version plan). This is the "initiate on your behalf" path —
+   no confirm needed (creating a campaign has no external side effect).
+2. **`campaign_version_plan`** — speak `reply`, resolve the target campaign (see Rules), and open the
+   P390 panel for it.
+3. **`campaign_autoapply`** —
+   - If `slots.on === false`: `POST /auto-apply {on:false}` directly (turning automation off is safe).
+   - If `slots.on === true`: this is gated. Speak `reply` (it already asks "…Want me to turn it on?")
+     and render a **confirm dialog** — "Turn on auto-apply for this campaign? It queues each job for
+     your approval; nothing is submitted without your explicit yes." Only on the user's **Yes** do you
+     `POST /auto-apply {on:true, …}`. Respect the `authority.decision`: when it is `"confirm"`, you
+     MUST get the yes first; when `"refuse"`, show `authority.reason` and do nothing.
+   The armed offer is remembered server-side, so a following bare "yes" comes back as the resolved
+   intent (`campaign_autoapply {on:true}`) — treat that as the confirmation and dispatch.
+
+**Rules (permission model — do not weaken):**
+- Creating a campaign and reading a version plan dispatch **without** a confirm.
+- Turning auto-apply **on** ALWAYS requires an explicit user confirm, regardless of phrasing — honor
+  the `authority` block; never auto-dispatch it.
+- Even with auto-apply on, the campaign never auto-submits — every job it queues waits on the user's
+  per-application approval. Keep that promise visible in the confirm copy.
+- Resolve "which campaign" in this order: the campaign currently on screen → the user's most recent
+  active campaign → if none exists and the intent needs one, fall back to `create_campaign` first.
+- The assistant never submits an application itself; it only sets things up and the user approves.
+
+### Acceptance
+- "Start a campaign for remote backend roles" creates a campaign (goal set) and opens it with
+  suggestions — no confirm.
+- "Which résumé version should I use for my campaign" opens the version-plan panel (P390).
+- "Turn on auto-apply for my campaign" shows a confirm that names the approval-gated behavior and only
+  enables automation after the user says yes; a following bare "yes" completes it.
+- "Stop auto-applying on my campaign" turns it off without a confirm.
