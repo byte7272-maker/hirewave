@@ -64,7 +64,7 @@ class SkillPrep:
         }
 
 
-def skill_talking_points(skill: str, *, role: str = "", llm=None) -> SkillPrep:
+def skill_talking_points(skill: str, *, role: str = "", llm=None, debug: Optional[list] = None) -> SkillPrep:
     """Foundational talking points for ``skill`` so the user can speak to it in an interview.
 
     This is learning/prep scaffolding — it never claims the user has done anything specific; it
@@ -73,6 +73,8 @@ def skill_talking_points(skill: str, *, role: str = "", llm=None) -> SkillPrep:
     skill = (skill or "").strip()
     if not skill:
         return SkillPrep()
+    if debug is not None:
+        debug.append({"llm_type": type(llm).__name__ if llm is not None else None})
     if llm is not None:
         try:
             out = llm.complete(
@@ -88,6 +90,8 @@ def skill_talking_points(skill: str, *, role: str = "", llm=None) -> SkillPrep:
                        "candidate can speak to it — never inventing their experience. Output only JSON.",
                 max_tokens=600,
             )
+            if debug is not None:
+                debug.append({"raw_len": len(out or ""), "raw_head": (out or "")[:400]})
             data = json.loads(_json_object(out))
             points = [str(p).strip() for p in (data.get("talking_points") or []) if str(p).strip()]
             prep = SkillPrep(
@@ -99,8 +103,9 @@ def skill_talking_points(skill: str, *, role: str = "", llm=None) -> SkillPrep:
             )
             if prep.summary or prep.talking_points:
                 return prep
-        except Exception:  # noqa: BLE001 - never break on the LLM
-            pass
+        except Exception as exc:  # noqa: BLE001 - never break on the LLM
+            if debug is not None:
+                debug.append({"error": repr(exc)})
     # Deterministic scaffold — generic but honest (claims nothing about the user).
     return SkillPrep(
         skill=skill,
