@@ -118,10 +118,12 @@ def test_campaign_create_freely_but_gate_turning_on_automation():
     assert intent_action_key("create_campaign", {}) is None
     assert intent_action_key("campaign_version_plan", {}) is None
     assert intent_action_key("campaign_autoapply", {"on": True}) == "authorize_external_task"
+    assert intent_action_key("campaign_autoapply", {"on": False}) is None   # turning off is safe
     prof = default_authority_profile("u")
     assert gate(prof, "create_campaign", {}) is None            # just runs
     on = gate(prof, "campaign_autoapply", {"on": True})
     assert on["effective_tier"] == "ask" and on["decision"] == "confirm"
+    assert gate(prof, "campaign_autoapply", {"on": False}) is None   # off dispatches directly
 
 
 def test_gate_runs_may_confirms_ask_refuses_never():

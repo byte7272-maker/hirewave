@@ -219,6 +219,9 @@ def intent_action_key(intent: str, slots: Optional[dict] = None) -> Optional[str
     slots = slots or {}
     if intent == "start_playbook":
         return PLAYBOOK_TO_ACTION.get(str(slots.get("playbook", "")))
+    if intent == "campaign_autoapply":
+        # Only turning automation ON is gated; turning it off is always safe.
+        return INTENT_TO_ACTION["campaign_autoapply"] if slots.get("on") else None
     return INTENT_TO_ACTION.get(intent)
 
 
