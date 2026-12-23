@@ -638,3 +638,38 @@ def test_careeronestop_postings_flow_through_the_aggregator():
     assert r.ingested == 2 and "careeronestop" in r.sources
     titles = {jobs.get(jid).title for jid in r.job_ids}
     assert "Public Health Analyst" in titles
+
+
+# --- source-compliance surface (attribution / non-affiliation / apply routing) --------------
+def test_usajobs_posting_exposes_attribution_disclaimer_and_official_apply():
+    from jobsearch.models.job import JobPosting
+    j = JobPosting(source_platform="usajobs", title="IT Specialist",
+                   url="https://www.usajobs.gov/job/1")
+    assert j.source_attribution.startswith("Source: USAJOBS") and "retrieved" in j.source_attribution
+    assert "Office of Personnel Management" in j.source_disclaimer
+    assert j.apply_official_only is True and j.apply_cta == "Apply on USAJOBS"
+    # the fields serialize (the frontend reads them straight off the posting JSON)
+    dumped = j.model_dump()
+    assert dumped["apply_official_only"] is True and dumped["source_disclaimer"]
+
+
+def test_careeronestop_attributes_but_applies_on_the_employer_site():
+    from jobsearch.models.job import JobPosting
+    j = JobPosting(source_platform="careeronestop", title="Analyst")
+    assert j.source_attribution.startswith("Source: CareerOneStop")
+    assert "Department of Labor" in j.source_disclaimer
+    assert j.apply_official_only is False and j.apply_cta == ""   # employer redirect, not a gov site
+
+
+def test_ordinary_board_has_no_compliance_surface():
+    from jobsearch.models.job import JobPosting
+    j = JobPosting(source_platform="linkedin", title="Engineer")
+    assert j.source_attribution == "" and j.source_disclaimer == ""
+    assert j.apply_official_only is False and j.apply_cta == ""
+
+
+def test_source_policy_lookup_is_case_insensitive_and_defaults_to_none():
+    from jobsearch.source_policy import policy_for
+    assert policy_for("USAJOBS").apply_on_official_site is True
+    assert policy_for("CareerOneStop").apply_on_official_site is False
+    assert policy_for("indeed") is None and policy_for("") is None

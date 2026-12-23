@@ -11575,3 +11575,45 @@ The interpret response also carries an **`authority`** block on gated intents:
 - "Turn on auto-apply for my campaign" shows a confirm that names the approval-gated behavior and only
   enables automation after the user says yes; a following bare "yes" completes it.
 - "Stop auto-applying on my campaign" turns it off without a confirm.
+
+---
+
+## P392 — Government-source compliance surface: attribution, non-affiliation, "Apply on official site"
+
+**Why:** Jobully now sources federal openings from **USAJOBS** (and, when enabled, CareerOneStop/NLx).
+The USAJOBS API Terms of Service require that we (a) never imply federal affiliation or that OPM
+endorses us, (b) never auto-submit or claim an application was transmitted to USAJOBS — federal
+applications must be completed on the official site — and encourage us to attribute the source, link
+to the official posting, and show the retrieval date. The backend already enforces the apply guard and
+now exposes everything the UI needs **as plain fields on each job posting** — this prompt just renders
+them. No logic in the frontend decides what's a government source; trust the fields.
+
+**Data — four new fields on every `JobPosting` returned by `/api/v1/jobs...`, matches, saved, and
+application views. For an ordinary board they are all empty/false, so they render nothing:**
+
+| Field | Type | Meaning / when non-empty |
+|---|---|---|
+| `source_attribution` | string | e.g. `"Source: USAJOBS · retrieved Dec 23, 2026"` — show as small caption text on the job card. Empty for ordinary boards. |
+| `source_disclaimer` | string | e.g. `"Jobully is not operated, sponsored, approved, or endorsed by the U.S. Office of Personnel Management…"` — show as muted fine print on the job detail view. Empty for ordinary boards. |
+| `apply_official_only` | boolean | `true` → this posting must be applied to on the agency's own site. Do NOT show the normal auto-apply / "Prepare application" / "Add to campaign auto-apply" controls for it. |
+| `apply_cta` | string | e.g. `"Apply on USAJOBS"` — the label for the apply button when `apply_official_only` is true. |
+
+**UI:**
+1. **Job card (list + matches):** when `source_attribution` is non-empty, render it as a small,
+   low-emphasis caption line (near the source badge). Don't invent it for other postings — only render
+   when the field is present.
+2. **Job detail / modal:** when `source_disclaimer` is non-empty, render it as muted fine print at the
+   bottom of the posting. When `apply_official_only` is true, the primary apply button reads `apply_cta`
+   (e.g. "Apply on USAJOBS") and opens the posting's `url`/`source_url` in a new tab — it must NOT open
+   the in-app apply/auto-fill flow.
+3. **Auto-apply / campaigns:** when `apply_official_only` is true, HIDE (or disable with a tooltip "Apply
+   on the official site") the "Prepare application", "Auto-apply", and "Add to campaign" actions for that
+   posting. If a user somehow triggers a submit, the backend already refuses and returns a manual result
+   whose `message` says to apply on the official site — surface that message, don't show a success state.
+4. **Never** render a government seal/logo or style these postings as official government content; the
+   attribution caption + disclaimer are the only source treatment.
+
+**Acceptance:** a USAJOBS posting shows "Source: USAJOBS · retrieved …", shows the OPM non-affiliation
+disclaimer on detail, its apply button reads "Apply on USAJOBS" and opens the official posting in a new
+tab, and it offers no auto-apply/campaign/prepare controls. An ordinary LinkedIn/Indeed posting looks
+exactly as it does today (all four fields empty/false → nothing new rendered).

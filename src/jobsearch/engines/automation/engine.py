@@ -106,6 +106,28 @@ class AutomationEngine:
     def submit(self, ctx: ApplicationContext) -> SubmissionResult:
         app = ctx.application
 
+        # 0. Official-site-only sources (e.g. USAJOBS). Per the source's API ToS, applications MUST
+        # be completed on the agency's own site, and we must never auto-submit or imply an
+        # application was transmitted to it. This runs FIRST — before approval, adapters, or rate
+        # limiting — so such a posting can never be auto-submitted or marked SUBMITTED; the user is
+        # routed to the official posting instead.
+        from jobsearch.source_policy import policy_for
+
+        pol = policy_for(ctx.job.source_platform)
+        if pol is not None and pol.apply_on_official_site:
+            app.record_event("apply_official_site_only", source=ctx.job.source_platform)
+            return SubmissionResult(
+                success=False,
+                platform=ctx.job.source_platform,
+                requires_manual=True,
+                fallback_url=ctx.job.url,
+                message=(
+                    f"{pol.display_name} applications must be completed on the official "
+                    f"{pol.display_name} site — open the posting to apply. Nothing was submitted "
+                    f"through Jobully."
+                ),
+            )
+
         # 1. Human-in-the-loop approval gate.
         if not ctx.resume.approved:
             raise ApprovalRequiredError("resume must be user-approved before submission")

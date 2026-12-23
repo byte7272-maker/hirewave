@@ -11,6 +11,7 @@ from pydantic import Field, computed_field
 
 from jobsearch.models.common import DomainModel, new_id, utcnow
 from jobsearch.models.user import SalaryRange
+from jobsearch.source_policy import policy_for
 
 
 _SOURCE_NAMES = {
@@ -296,6 +297,34 @@ class JobPosting(DomainModel):
     @property
     def source_display(self) -> str:
         return source_display_name(self.source_platform)
+
+    # --- source-compliance surface (USAJOBS/gov ToS): attribution + non-affiliation + apply
+    # routing. Empty/False for ordinary boards, so the UI shows them only where required. ---
+    @computed_field  # "Source: USAJOBS · retrieved Dec 23, 2026" for sources that require it
+    @property
+    def source_attribution(self) -> str:
+        pol = policy_for(self.source_platform)
+        if pol is None or not pol.attribution:
+            return ""
+        return f"Source: {pol.display_name} · retrieved {self.fetched_at:%b %d, %Y}"
+
+    @computed_field  # non-affiliation disclaimer to show with the posting ("" when none)
+    @property
+    def source_disclaimer(self) -> str:
+        pol = policy_for(self.source_platform)
+        return pol.non_affiliation if pol else ""
+
+    @computed_field  # True → applying happens on the agency's official site, never via auto-apply
+    @property
+    def apply_official_only(self) -> bool:
+        pol = policy_for(self.source_platform)
+        return bool(pol and pol.apply_on_official_site)
+
+    @computed_field  # explicit CTA label for an official-site-only source (e.g. "Apply on USAJOBS")
+    @property
+    def apply_cta(self) -> str:
+        pol = policy_for(self.source_platform)
+        return f"Apply on {pol.display_name}" if (pol and pol.apply_on_official_site) else ""
 
     def to_matching_text(self) -> str:
         """Flatten the posting into text for embedding / matching."""

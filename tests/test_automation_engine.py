@@ -63,6 +63,36 @@ def test_no_adapter_produces_manual_fallback(profile, unrelated_job):
         engine.submit(ctx)
 
 
+# --- official-site-only sources (USAJOBS ToS): never auto-submit, never claim transmission -----
+def test_usajobs_is_never_auto_submitted_routed_to_official_site(profile, matching_job):
+    notes: list[Notification] = []
+    engine = AutomationEngine(notifier=notes.append)
+    ctx = _ctx(profile, matching_job, approved=True)
+    ctx.job.source_platform = "usajobs"
+    ctx.job.url = "https://www.usajobs.gov/job/123456700"
+    result = engine.submit(ctx)
+
+    assert result.success is False and result.requires_manual is True
+    assert result.fallback_url == "https://www.usajobs.gov/job/123456700"
+    assert "USAJOBS" in result.message
+    # CRITICAL: the application is NOT marked submitted and no adapter ran.
+    assert ctx.application.status != ApplicationStatus.SUBMITTED
+    assert ctx.application.submitted_at is None
+    actions = [e["action"] for e in ctx.application.audit_trail]
+    assert "apply_official_site_only" in actions
+    assert "submit_attempt" not in actions and "submitted" not in actions
+
+
+def test_official_site_guard_runs_before_the_approval_gate(profile, matching_job):
+    # even UNAPPROVED, a federal posting returns the official-site route (never raises/claims)
+    engine = AutomationEngine()
+    ctx = _ctx(profile, matching_job, approved=False)
+    ctx.job.source_platform = "usajobs"
+    ctx.job.url = "https://www.usajobs.gov/job/1"
+    result = engine.submit(ctx)
+    assert result.requires_manual is True and ctx.application.status != ApplicationStatus.SUBMITTED
+
+
 # --- A2.4 hard wall: a delegated submit may use only `sourced` claims --------
 def test_delegated_submit_held_when_a_claim_is_unsourced(profile, matching_job):
     from jobsearch.models import AttributedLine
