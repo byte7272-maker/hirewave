@@ -412,3 +412,120 @@ def test_api_search_route_does_not_collide_with_job_id():
 def test_api_run_requires_auth():
     client = _client()
     assert client.post("/api/v1/job-search/run", json={"role": "x"}).status_code == 401
+
+
+# --- USAJOBS: the official federal government source ---------------------------------------
+_USAJOBS_PAYLOAD = {
+    "SearchResult": {
+        "SearchResultCount": 2,
+        "SearchResultItems": [
+            {
+                "MatchedObjectId": "123456700",
+                "MatchedObjectDescriptor": {
+                    "PositionID": "ABC-25-123",
+                    "PositionTitle": "IT Specialist (DATA MANAGEMENT)",
+                    "OrganizationName": "Internal Revenue Service",
+                    "DepartmentName": "Department of the Treasury",
+                    "PositionURI": "https://www.usajobs.gov/job/123456700",
+                    "ApplyURI": ["https://www.usajobs.gov/job/123456700/apply"],
+                    "PositionLocationDisplay": "Austin, Texas",
+                    "QualificationSummary": "You must meet the IT specialty qualifications.",
+                    "PositionRemuneration": [
+                        {"MinimumRange": "98496", "MaximumRange": "128043",
+                         "RateIntervalCode": "Per Year"}
+                    ],
+                    "PublicationStartDate": "2026-12-01",
+                    "UserArea": {"Details": {
+                        "JobSummary": "Serve as an IT Specialist supporting federal data systems.",
+                        "RemoteIndicator": "false"}},
+                },
+            },
+            {
+                "MatchedObjectId": "987654300",
+                "MatchedObjectDescriptor": {
+                    "PositionID": "DEF-25-999",
+                    "PositionTitle": "Management Analyst",
+                    "OrganizationName": "General Services Administration",
+                    "PositionURI": "https://www.usajobs.gov/job/987654300",
+                    "PositionLocationDisplay": "Anywhere in the U.S. (remote)",
+                    "PositionRemuneration": [
+                        {"MinimumRange": "60", "MaximumRange": "80", "RateIntervalCode": "Per Hour"}
+                    ],
+                    "PublicationStartDate": "2026-12-10",
+                    "UserArea": {"Details": {"RemoteIndicator": "True"}},
+                },
+            },
+        ],
+    }
+}
+
+
+def _usajobs(payload=_USAJOBS_PAYLOAD):
+    from jobsearch.engines.sourcing import UsaJobsSource
+    captured = {}
+
+    def fake_get(url, headers, params):
+        captured["url"], captured["headers"], captured["params"] = url, headers, params
+        return payload
+
+    return UsaJobsSource("test-key", "me@example.com", get=fake_get), captured
+
+
+def test_usajobs_normalizes_federal_postings_to_jobinput():
+    src, captured = _usajobs()
+    rows = src.search(JobQuery(role="IT Specialist", location="Austin, TX", limit=25))
+    assert len(rows) == 2
+    a, b = rows
+    assert a["source_platform"] == "usajobs" and a["external_id"] == "123456700"
+    assert a["title"] == "IT Specialist (DATA MANAGEMENT)"
+    assert a["company"] == "Internal Revenue Service"       # the hiring agency is the "company"
+    assert a["url"] == "https://www.usajobs.gov/job/123456700"
+    assert a["salary_range"] == {"currency": "USD", "minimum": 98496, "maximum": 128043}
+    assert a["remote"] is False and a["description"].startswith("Serve as an IT Specialist")
+    # remote detected from the location display even though no org domain exists
+    assert b["remote"] is True
+    # an HOURLY rate is NOT written into the annual salary field (would corrupt matching)
+    assert b["salary_range"] is None
+
+
+def test_usajobs_sends_the_required_auth_headers_and_query():
+    src, captured = _usajobs()
+    src.search(JobQuery(role="analyst", location="Remote", remote=True, limit=5))
+    assert captured["headers"]["Authorization-Key"] == "test-key"
+    assert captured["headers"]["User-Agent"] == "me@example.com"
+    assert captured["headers"]["Host"] == "data.usajobs.gov"
+    assert captured["params"]["Keyword"] == "analyst"
+    assert captured["params"]["LocationName"] == "Remote"
+    assert captured["params"]["ResultsPerPage"] == 5
+    assert captured["params"]["RemoteIndicator"] == "True"
+
+
+def test_usajobs_bad_response_yields_no_results_not_an_error():
+    src, _ = _usajobs(payload={})            # empty / malformed
+    assert src.search(JobQuery(role="x")) == []
+
+
+def test_build_job_sources_adds_usajobs_when_configured():
+    from jobsearch.config import Settings
+    from jobsearch.engines.sourcing import UsaJobsSource, build_job_sources
+
+    # unconfigured → just the mock (dev/test default unchanged)
+    base = build_job_sources(Settings(JOBSEARCH_USAJOBS_API_KEY="", JOBSEARCH_USAJOBS_EMAIL=""))
+    assert [s.name for s in base] == ["mock"]
+    # key + registered email set → the federal source is included
+    cfg = Settings(JOBSEARCH_USAJOBS_API_KEY="k", JOBSEARCH_USAJOBS_EMAIL="me@example.com")
+    built = build_job_sources(cfg)
+    assert any(isinstance(s, UsaJobsSource) for s in built)
+    # a key with no registered email is incomplete → not added (USAJOBS requires the UA email)
+    half = build_job_sources(Settings(JOBSEARCH_USAJOBS_API_KEY="k", JOBSEARCH_USAJOBS_EMAIL=""))
+    assert not any(isinstance(s, UsaJobsSource) for s in half)
+
+
+def test_usajobs_federal_postings_flow_through_the_aggregator():
+    src, _ = _usajobs()
+    jobs = InMemoryRepository(id_attr="id")
+    agg = JobAggregator([src], jobs, VerificationEngine(), {})
+    r = agg.search(JobQuery(role="IT Specialist", location="Austin, TX"), owner_id="u-fed")
+    assert r.ingested == 2 and "usajobs" in r.sources
+    titles = {jobs.get(jid).title for jid in r.job_ids}
+    assert "IT Specialist (DATA MANAGEMENT)" in titles

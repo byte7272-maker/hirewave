@@ -382,6 +382,13 @@ class Settings(BaseSettings):
     job_source_api_key: str = Field(default="", validation_alias="JOBSEARCH_JOB_SOURCE_API_KEY")
     job_source_timeout_seconds: float = 20.0
 
+    #: USAJOBS (data.usajobs.gov) — the official U.S. federal government job board, a free public
+    #: API where federal agencies post openings directly. Set BOTH the issued key and the email you
+    #: registered it with (USAJOBS requires that email as the User-Agent header). When both are set,
+    #: the federal source is queried ALONGSIDE any other configured source. Key: developer.usajobs.gov.
+    usajobs_api_key: str = Field(default="", validation_alias="JOBSEARCH_USAJOBS_API_KEY")
+    usajobs_user_agent: str = Field(default="", validation_alias="JOBSEARCH_USAJOBS_EMAIL")
+
     # --- Employer-site verification (is the posting really available?) ------
     # "mock" = deterministic offline check (default). "http" = actually fetch the
     # posting URL / company site to confirm the job still exists (best-effort;

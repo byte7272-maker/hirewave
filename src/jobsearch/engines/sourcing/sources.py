@@ -169,8 +169,118 @@ class HttpAggregatorJobSource:
         }
 
 
+class UsaJobsSource:
+    """The official U.S. federal government job board, data.usajobs.gov — a free public API where
+    federal agencies post openings directly. Normalizes each hit into the ``JobInput`` shape, so it
+    fans out and de-dupes through the aggregator like any other source. Never raises into the agent
+    — an outage or a bad response yields no results.
+
+    Auth (per developer.usajobs.gov): three headers — ``Host``, ``Authorization-Key`` (the issued
+    key), and ``User-Agent`` (the email the key was registered with). Inject ``get`` in tests to
+    exercise normalization offline without a network call.
+    """
+
+    name = "usajobs"
+    BASE_URL = "https://data.usajobs.gov/api/search"
+
+    def __init__(self, api_key: str, user_agent: str, *, timeout: float = 20.0, get=None) -> None:
+        self._key = api_key
+        self._user_agent = user_agent
+        self._timeout = timeout
+        self._get = get   # optional (url, headers, params) -> dict, for tests
+
+    def _headers(self) -> dict:
+        return {"Host": "data.usajobs.gov", "User-Agent": self._user_agent,
+                "Authorization-Key": self._key}
+
+    def _fetch(self, params: dict) -> dict:
+        if self._get is not None:
+            return self._get(self.BASE_URL, self._headers(), params) or {}
+        import httpx  # pragma: no cover - network
+
+        try:  # pragma: no cover - network
+            resp = httpx.get(self.BASE_URL, headers=self._headers(), params=params,
+                             timeout=self._timeout)
+            resp.raise_for_status()
+            return resp.json()
+        except (httpx.HTTPError, ValueError):  # pragma: no cover - network
+            return {}
+
+    def search(self, query: JobQuery) -> list[dict]:
+        params: dict = {"ResultsPerPage": max(1, min(query.limit or 25, 50))}
+        if (query.role or "").strip():
+            params["Keyword"] = query.role.strip()
+        if (query.location or "").strip():
+            params["LocationName"] = query.location.strip()
+        if query.remote is True:
+            params["RemoteIndicator"] = "True"
+        data = self._fetch(params) or {}
+        items = ((data.get("SearchResult") or {}).get("SearchResultItems")) or []
+        out: list[dict] = []
+        for it in items:
+            if isinstance(it, dict):
+                row = self._normalize(it)
+                if row.get("title"):
+                    out.append(row)
+        return out
+
+    @staticmethod
+    def _normalize(item: dict) -> dict:
+        d = item.get("MatchedObjectDescriptor") or {}
+        ua = d.get("UserArea") if isinstance(d.get("UserArea"), dict) else {}
+        details = ua.get("Details") if isinstance(ua.get("Details"), dict) else {}
+
+        loc = str(d.get("PositionLocationDisplay") or "")
+        remote = str(details.get("RemoteIndicator") or "").lower() in ("true", "1", "yes") \
+            or "remote" in loc.lower()
+
+        # Salary: only accept a per-year range (avoid mixing hourly $/hr into the annual field).
+        salary = None
+        rem = d.get("PositionRemuneration") or []
+        if rem and isinstance(rem[0], dict):
+            r0 = rem[0]
+            interval = str(r0.get("RateIntervalCode") or r0.get("Description") or "")
+            if "year" in interval.lower() or interval.strip().upper() == "PA":
+                try:
+                    mn = int(float(r0.get("MinimumRange") or 0))
+                    mx = int(float(r0.get("MaximumRange") or 0))
+                    if mn or mx:
+                        salary = {"currency": "USD", "minimum": mn, "maximum": mx or mn}
+                except (TypeError, ValueError):
+                    salary = None
+
+        url = str(d.get("PositionURI") or "")
+        if not url:
+            apply_uri = d.get("ApplyURI") or []
+            if isinstance(apply_uri, list) and apply_uri:
+                url = str(apply_uri[0])
+
+        return {
+            "source_platform": "usajobs",
+            "external_id": str(item.get("MatchedObjectId") or d.get("PositionID") or ""),
+            "title": str(d.get("PositionTitle") or ""),
+            # The hiring federal agency is the "company".
+            "company": str(d.get("OrganizationName") or d.get("DepartmentName") or ""),
+            "company_domain": "",
+            "location": loc,
+            "remote": remote,
+            "description": str(details.get("JobSummary") or d.get("QualificationSummary") or ""),
+            "requirements": [],
+            "salary_range": salary,
+            "posted_at": str(d.get("PublicationStartDate") or ""),
+            "url": url,
+        }
+
+
 def build_job_sources(settings: Optional[Settings] = None) -> list[JobSource]:
     s = settings or get_settings()
+    sources: list[JobSource] = []
     if s.job_source_provider == "http" and s.job_source_url:
-        return [HttpAggregatorJobSource(s.job_source_url, api_key=s.job_source_api_key, timeout=s.job_source_timeout_seconds)]
-    return [MockJobSource()]
+        sources.append(HttpAggregatorJobSource(
+            s.job_source_url, api_key=s.job_source_api_key, timeout=s.job_source_timeout_seconds))
+    # USAJOBS runs alongside whatever else is configured, when its key + registered email are set.
+    if s.usajobs_api_key and s.usajobs_user_agent:
+        sources.append(UsaJobsSource(
+            s.usajobs_api_key, s.usajobs_user_agent, timeout=s.job_source_timeout_seconds))
+    # Nothing real configured → the offline mock keeps dev/test fully functional.
+    return sources or [MockJobSource()]

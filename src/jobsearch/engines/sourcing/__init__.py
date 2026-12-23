@@ -8,6 +8,7 @@ from jobsearch.engines.sourcing.sources import (
     JobQuery,
     JobSource,
     MockJobSource,
+    UsaJobsSource,
     build_job_sources,
 )
 
@@ -20,6 +21,7 @@ __all__ = [
     "MockJobSource",
     "ParsedAlert",
     "SavedSearchEngine",
+    "UsaJobsSource",
     "build_job_sources",
     "parse_job_alert",
 ]
