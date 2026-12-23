@@ -159,3 +159,14 @@ def test_industry_reads_primary_business_phrase():
         "Globex is a biotech firm Founded 1998 Headquarters Boston").lower() == "biotech firm"
     # nothing stated plainly → empty, not a guess
     assert web_research._industry("They do many things in many places.") == ""
+
+
+def test_headquarters_rejects_connector_and_trailing_clause():
+    from jobsearch.engines.assistant.web_research import _headquarters
+    # re.I must not let "[A-Z]" match the lowercase "of" in "headquarters of <Company>"
+    assert _headquarters("The headquarters of Salesforce Tower looms over downtown.") == ""
+    # a trailing " in <year/clause>" is trimmed off the place
+    assert _headquarters("Nvidia is based in Santa Clara, California , in 2023.") \
+        == "Santa Clara, California"
+    # normal phrasings still extract cleanly
+    assert _headquarters("Acme is headquartered in Austin, Texas.") == "Austin, Texas"

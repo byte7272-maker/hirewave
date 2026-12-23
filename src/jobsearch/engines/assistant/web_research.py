@@ -207,7 +207,9 @@ class ResearchBrief:
 
 # --- extra signal extractors (HQ, stock, headlines, feedback, rank) ---------
 _HQ_RE = re.compile(
-    r"\b(?:headquarter(?:ed|s)?(?:\s+(?:is|are|in|located in))?|based in|hq(?:\s+in)?)\s+([A-Z][\w.,'&\- ]{2,40})",
+    # (?-i:[A-Z]) forces the place to start with a REAL capital even though the cue is case-
+    # insensitive — otherwise re.I lets "[A-Z]" match the lowercase "of" in "headquarters of Acme".
+    r"\b(?:headquarter(?:ed|s)?(?:\s+(?:is|are|in|located in))?|based in|hq(?:\s+in)?)\s+((?-i:[A-Z])[\w.,'&\- ]{2,40})",
     re.I,
 )
 _OFFICES_RE = re.compile(r"\b(?:offices?|locations?|presence)\s+in\s+([A-Z][\w.,'&\- ]{2,80})", re.I)
@@ -266,7 +268,7 @@ def _first_match(rx: re.Pattern, text: str) -> str:
         return ""
     val = (m.group(1) if m.groups() else m.group(0)).strip(" .,:;")
     # trim a trailing clause, an infobox label that ran in flat, then any dangling punctuation
-    head = re.split(r"[.;\n]| and | with | that | which ", val)[0]
+    head = re.split(r"[.;\n]| and | with | that | which | in ", val)[0]
     head = _INFOBOX_LABEL.split(head)[0]
     return head.strip().strip(",").strip()[:80]
 
