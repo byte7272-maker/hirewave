@@ -134,6 +134,14 @@ def _gather_sources(name, depth, settings, sources, search, fetch, limit):
                     fetched.append(page)
             if len(fetched) >= _MAX_FETCH:
                 break
+    # Clean each page ONCE (strip wiki/infobox markup, nav chrome, escaped whitespace) so every
+    # downstream reader — extractors, the deterministic synthesis, and the LLM prompt — sees prose,
+    # not raw markup. Without this, Wikipedia infobox wikitext leaks into the overview and news.
+    from jobsearch.engines.assistant.web_research import _clean
+
+    for s in fetched:
+        if isinstance(s, dict):
+            s["text"] = _clean(str(s.get("text", "")))
     combined = "\n\n".join(str(s.get("text", ""))[:6000] for s in fetched)
     return fetched[:_MAX_FETCH], combined
 
@@ -313,8 +321,12 @@ def general_overview(profile: CompanyProfile) -> str:
         clauses.append(yrs)
     locs = profile.locations or ([profile.hq] if profile.hq else [])
     if locs:
-        more = f" with offices in {', '.join(locs[1:3])}" if len(locs) > 1 else ""
-        clauses.append(f"headquartered in {locs[0]}{more}")
+        head = locs[0]
+        # drop offices that just repeat the HQ city (e.g. "Redmond" when HQ is "Redmond, WA")
+        extra = [x for x in locs[1:]
+                 if x.lower() not in head.lower() and head.lower() not in x.lower()]
+        more = f" with offices in {', '.join(extra[:2])}" if extra else ""
+        clauses.append(f"headquartered in {head}{more}")
     line = intro + ((", " + ", ".join(clauses)) if clauses else "")
     return line.rstrip(" .") + "."
 
@@ -339,16 +351,22 @@ def recite_profile(profile: CompanyProfile) -> dict:
     summary = (profile.overview or "").strip()
     if summary:
         low_ov = overview_line.lower()
-        hq_low = (profile.hq or "").lower()
+        _norm = lambda x: re.sub(r"\W+", " ", x.lower()).strip()
+        news_norm = {_norm(n.title) for n in profile.news}
         keep: list[str] = []
         for s in re.split(r"(?<=[.!?])\s+", summary):
             s = s.strip()
             if not s:
                 continue
+            if _norm(s) in news_norm:               # the same line is already a "Recently:" item
+                continue
             if has_facets and s[:40].lower() in low_ov:               # restates the lead verbatim
                 continue
-            if has_facets and re.search(r"headquarter|founded|established", s, re.I) \
-                    and hq_low and hq_low in s.lower():                # restates HQ/founding
+            if has_facets and profile.founded and profile.founded in s \
+                    and re.search(r"found(?:ed|ing)|established|incorporated", s, re.I):
+                continue                                                # restates the founding year
+            if has_facets and re.search(r"headquarter|based in|offices?\b", s, re.I) \
+                    and re.search(r"headquartered|offices in", low_ov):  # lead already gave geography
                 continue
             keep.append(s)
         if keep:

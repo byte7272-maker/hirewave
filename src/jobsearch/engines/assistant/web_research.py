@@ -45,6 +45,19 @@ _NAME_RE = re.compile(r"\b([A-Z][a-z]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-z]+){1,2})\b
 
 def _clean(text: str) -> str:
     text = (text or "").replace("\x00", " ")
+    # escaped whitespace/quotes that arrive literally in fetched JSON or wikitext
+    text = text.replace("\\n", " ").replace("\\t", " ").replace("\\/", "/").replace('\\"', '"')
+    # wiki/template markup: {{Increase}}, {{nbsp}}, {{US$ 331.8}} … (two passes for one nesting level)
+    text = re.sub(r"\{\{[^{}]*\}\}", " ", text)
+    text = re.sub(r"\{\{[^{}]*\}\}", " ", text)
+    # wiki links: [[Target|Label]] → Label, [[Label]] → Label
+    text = re.sub(r"\[\[(?:[^\[\]|]*\|)?([^\[\]]+)\]\]", r"\1", text)
+    text = text.replace("'''", "").replace("''", "")     # wiki bold/italic markers
+    # JSON-infobox scaffolding: "revenue":{"wt":" … "} → keep only the inner words
+    text = re.sub(r'"\w+"\s*:\s*\{\s*"wt"\s*:\s*"', " ", text)
+    text = re.sub(r'"\s*\}\s*,?', " ", text)
+    text = re.sub(r"[{}\[\]]", " ", text)                # any residual stray braces/brackets
+    text = re.sub(r"\bnbsp\b", " ", text)
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
 
@@ -125,6 +138,17 @@ def _extract_leaders(text: str) -> list[dict]:
     return out
 
 
+#: Marketing/navigation CTA phrasing — imperative chrome that is never a declarative fact, even
+#: when it happens to contain a cue word ("Explore our … Worldwide locations …"). Dropped from the
+#: fact/headline candidates so a site's menu/hero copy doesn't masquerade as company facts.
+_CTA_RE = re.compile(
+    r"\b(explore|discover|check\s+out|learn\s+(?:more|about)|connect\s+with|see\s+how|"
+    r"get\s+started|sign\s+(?:in|up)|collapse\s+all|expand\s+all|read\s+more|view\s+(?:all|more)|"
+    r"contact\s+us|follow\s+us|download|subscribe|watch\s+the|shop\s+now|browse|skip\s+to)\b",
+    re.I,
+)
+
+
 def _facts(text: str, limit: int = _MAX_FACTS) -> list[str]:
     """Short, useful sentences a seeker would care about (funding, size, products,
     locations, recent news). Heuristic keyword gate, deduped, length-bounded."""
@@ -138,7 +162,7 @@ def _facts(text: str, limit: int = _MAX_FACTS) -> list[str]:
     seen: set[str] = set()
     for sent in _sentences(text):
         s = sent.strip()
-        if not (12 <= len(s) <= 220) or not cues.search(s):
+        if not (12 <= len(s) <= 220) or not cues.search(s) or _CTA_RE.search(s):
             continue
         k = s.lower()
         if k in seen:
@@ -190,8 +214,9 @@ _OFFICES_RE = re.compile(r"\b(?:offices?|locations?|presence)\s+in\s+([A-Z][\w.,
 #: Year the company began operating. Strong cues only (founded/established/incorporated) so a
 #: product "launched in 2023" is not misread as the founding year.
 _FOUNDED_RE = re.compile(
-    r"\b(?:founded|established|est\.?|incorporated|in\s+business\s+since|operating\s+since)"
-    r"\s+(?:in\s+|the\s+year\s+)?((?:18|19|20)\d{2})\b",
+    r"\b(?:founded|established|est\.?|incorporated|in\s+business\s+since|operating\s+since)\b"
+    # allow a short run ("founded by X and Y on April 4, 1975"), but not across a sentence end
+    r"[^.\n]{0,60}?\b((?:18|19|20)\d{2})\b",
     re.I,
 )
 #: Primary business: "<Name> is a[n] <...> company/firm/retailer/…" or a "provider of <…>" phrase.
@@ -270,7 +295,7 @@ def _headlines(text: str, limit: int = 5) -> list[str]:
     seen: set[str] = set()
     for sent in _sentences(text):
         s = sent.strip()
-        if not (20 <= len(s) <= 200) or not _HEADLINE_CUES.search(s):
+        if not (20 <= len(s) <= 200) or not _HEADLINE_CUES.search(s) or _CTA_RE.search(s):
             continue
         k = s.lower()
         if k in seen:

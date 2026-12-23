@@ -146,6 +146,34 @@ def test_general_overview_composes_only_present_facets():
     assert biz_only == "Hooli is a search company."
 
 
+_MESSY_SRC = [
+    {"url": "https://en.wikipedia.org/wiki/Acme", "title": "Wikipedia",
+     "text": ("Explore our current stories Worldwide locations Connect with our sales offices. "
+              "Check out our global offices. "
+              "Acme Corporation is an American multinational technology corporation headquartered "
+              "in Austin, Texas. Acme was founded by Jane Roe on April 4, 1998. "
+              "Acme Store]]\\n* [[Widget Update]]\\n}}\"},\"revenue\":{\"wt\":\"{{Increase}} "
+              "{{US$ 331.8}}{{nbsp}} billion\"},\"revenue_year\":{\"wt\":\"2026\"}. "
+              "The company raised $2 billion and is hiring across engineering.")},
+]
+
+
+def test_messy_wikitext_and_nav_do_not_leak_into_the_profile():
+    p = build_profile("Acme Corporation", sources=_MESSY_SRC)
+    reply = recite_profile(p)["reply"]
+    blob = " ".join([p.overview, reply, *(n.title for n in p.news)])
+    # no wiki/template/infobox markup survives anywhere user-facing
+    for junk in ("{{", "}}", "[[", "]]", '"wt"', "nbsp", "Increase"):
+        assert junk not in blob, f"markup leaked: {junk!r}"
+    # the extractors fired on the cleaned prose
+    assert "technology corporation" in p.industry.lower()
+    assert p.founded == "1998" and "Austin" in p.hq
+    # marketing CTA chrome never becomes a "fact"
+    assert "Explore our current stories" not in blob and "Check out" not in blob
+    # the recital still leads with the general overview
+    assert reply.startswith("Acme Corporation is a")
+
+
 def test_general_overview_does_not_double_the_article():
     # an industry phrase that already begins with an article keeps a single one
     line = general_overview(CompanyProfile(name="Stark", industry="a defense contractor"))
