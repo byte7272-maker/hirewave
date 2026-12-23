@@ -134,3 +134,25 @@ def test_research_out_shape_has_new_fields_via_endpoint():
     for k in ("headquarters", "locations", "stock", "headlines", "employee_feedback", "rank"):
         assert k in b
     assert b["stock"]["ticker"] == "GLBX"
+
+
+# --- general-overview extractors: year founded + primary business --------------------------
+def test_founded_reads_strong_cues_only_not_product_years():
+    assert web_research._founded("Acme was founded in 2010 and grew fast.") == "2010"
+    assert web_research._founded("Globex, established 1987, is private.") == "1987"
+    assert web_research._founded("Incorporated in 1999 in Delaware.") == "1999"
+    # a product/funding year is NOT a founding year
+    assert web_research._founded("The company launched a new app in 2023.") == ""
+    assert web_research._founded("No founding year stated here at all.") == ""
+
+
+def test_industry_reads_primary_business_phrase():
+    assert "technology company" in web_research._industry(
+        "Apple is an American multinational technology company based in Cupertino.").lower()
+    assert "retailer" in web_research._industry(
+        "Target is a big-box retailer operating stores nationwide.").lower()
+    # provider-of phrasing
+    assert web_research._industry(
+        "Cloudy is a leading provider of cloud infrastructure.").lower().startswith("provider of")
+    # nothing stated plainly → empty, not a guess
+    assert web_research._industry("They do many things in many places.") == ""

@@ -205,6 +205,7 @@ def _deterministic_profile(name, depth, fetched, combined) -> CompanyProfile:
     return CompanyProfile(
         name=name, slug=company_slug(name), depth=depth, day=today_bucket(),
         overview=overview[:800], one_liner=(facts[0][:160] if facts else ""),
+        industry=wr._industry(combined), founded=wr._founded(combined),
         hq=hq, locations=wr._locations(combined, hq),
         ticker=(stock.get("ticker", "") if stock else ""),
         company_type=("public" if stock else ""),
@@ -238,10 +239,11 @@ def _llm_profile(name, depth, combined, fetched, llm) -> Optional[CompanyProfile
     srcs = "\n".join(f"[{i+1}] {s.get('url','')} — {str(s.get('text',''))[:1500]}"
                      for i, s in enumerate(fetched))
     prompt = (
-        "Summarize this company for a job seeker using ONLY the sources below. Attach the "
-        "exact source url to every news item. Never state anything not supported by a source; "
+        "Summarize this company for a job seeker using ONLY the sources below. Lead the overview "
+        "with the general basics — primary business, main locations, and the year founded. Attach "
+        "the exact source url to every news item. Never state anything not supported by a source; "
         "never invent a url. Return STRICT JSON: {\"overview\": str, \"one_liner\": str, "
-        "\"industry\": str, \"snapshot\": object, \"seeker_signals\": [str], \"news\": "
+        "\"industry\": str, \"founded\": str, \"snapshot\": object, \"seeker_signals\": [str], \"news\": "
         "[{\"date\": str, \"title\": str, \"why_it_matters\": str, \"category\": str, "
         "\"source\": str, \"url\": str}]}. Categories: " + ", ".join(NEWS_CATEGORIES) + ".\n\n"
         f"Company: {name}\nDepth: {depth}\n\nSOURCES:\n{srcs}")
@@ -269,7 +271,7 @@ def _llm_profile(name, depth, combined, fetched, llm) -> Optional[CompanyProfile
         name=name, slug=company_slug(name), depth=depth, day=today_bucket(),
         overview=str(data.get("overview", ""))[:800],
         one_liner=str(data.get("one_liner", ""))[:160],
-        industry=str(data.get("industry", "")),
+        industry=str(data.get("industry", "")), founded=str(data.get("founded", ""))[:16],
         snapshot=data.get("snapshot") if isinstance(data.get("snapshot"), dict) else {},
         seeker_signals=[str(s) for s in (data.get("seeker_signals") or [])][:4],
         news=news[:_NEWS_CAP.get(depth, 3)],
@@ -277,19 +279,90 @@ def _llm_profile(name, depth, combined, fetched, llm) -> Optional[CompanyProfile
                   "url": s.get("url", "")} for s in fetched if s.get("url")])
 
 
+def _years_of_operation(founded: str) -> str:
+    """'founded in 1998 (~27 years in operation)' from a founding year, or '' if not a plausible
+    year. Age is relative to the current UTC year."""
+    m = re.search(r"\b((?:18|19|20)\d{2})\b", founded or "")
+    if not m:
+        return ""
+    year = int(m.group(1))
+    now = utcnow().year
+    if not (1800 <= year <= now):
+        return ""
+    age = now - year
+    return f"founded in {year} (~{age} year{'s' if age != 1 else ''} in operation)" if age >= 1 \
+        else f"founded in {year}"
+
+
+def general_overview(profile: CompanyProfile) -> str:
+    """The opening general-overview sentence: name, primary business, locations, and years of
+    operation — composed only from facets that are actually present (never fabricated)."""
+    name = profile.name or "This company"
+    biz = (profile.industry or "").strip()
+    if biz:
+        if re.match(r"(?i)(a|an|the)\s", biz):          # phrase already carries an article
+            article = ""
+        else:
+            article = "an " if re.match(r"(?i)[aeiou]", biz) else "a "
+        intro = f"{name} is {article}{biz}"
+    else:
+        intro = name
+    clauses: list[str] = []
+    yrs = _years_of_operation(profile.founded)
+    if yrs:
+        clauses.append(yrs)
+    locs = profile.locations or ([profile.hq] if profile.hq else [])
+    if locs:
+        more = f" with offices in {', '.join(locs[1:3])}" if len(locs) > 1 else ""
+        clauses.append(f"headquartered in {locs[0]}{more}")
+    line = intro + ((", " + ", ".join(clauses)) if clauses else "")
+    return line.rstrip(" .") + "."
+
+
 def recite_profile(profile: CompanyProfile) -> dict:
-    """A5.3 — the conversational recital: overview + the 2–3 most relevant recent items + the
-    top seeker signal, then an OFFER of sources / more news / the full profile. Links are
-    offered on demand, never dumped up front. Returns {reply, headline, offer}."""
+    """A5.3 — the conversational recital. ALWAYS leads with a general overview (name, primary
+    business, locations, years of operation), then the notable-info summary, the 2–3 most
+    relevant recent items, and the top seeker signal — then an OFFER of sources / more news /
+    the full profile. Links are offered on demand, never dumped up front. Returns
+    {reply, headline, offer}."""
     name = profile.name or "this company"
     parts: list[str] = []
-    if profile.overview:
-        parts.append(profile.overview.strip())
+
+    # 1) General overview first — the orienting sentence of facts.
+    overview_line = general_overview(profile)
+    has_facets = bool(profile.industry or profile.founded or profile.locations or profile.hq)
+    if has_facets:
+        parts.append(overview_line)
+
+    # 2) Notable info — the plain-language summary, minus any sentence that merely restates the
+    #    facts the overview line already led with (business / HQ / founding), so it adds, not echoes.
+    summary = (profile.overview or "").strip()
+    if summary:
+        low_ov = overview_line.lower()
+        hq_low = (profile.hq or "").lower()
+        keep: list[str] = []
+        for s in re.split(r"(?<=[.!?])\s+", summary):
+            s = s.strip()
+            if not s:
+                continue
+            if has_facets and s[:40].lower() in low_ov:               # restates the lead verbatim
+                continue
+            if has_facets and re.search(r"headquarter|founded|established", s, re.I) \
+                    and hq_low and hq_low in s.lower():                # restates HQ/founding
+                continue
+            keep.append(s)
+        if keep:
+            parts.append(" ".join(keep))
+
+    # 3) The most relevant recent items.
     for n in profile.news[:3]:
         why = f" — {n.why_it_matters}" if n.why_it_matters else ""
         parts.append(f"Recently: {n.title}{why}.")
+
+    # 4) The single most actionable seeker signal.
     if profile.seeker_signals:
         parts.append(profile.seeker_signals[0])
+
     if not parts:
         parts.append(f"I couldn't find enough public detail on {name} to summarize confidently yet.")
     offer = {
@@ -316,4 +389,21 @@ def build_profile(name: str, *, depth: str = "quick", settings=None, sources=Non
         profile = _llm_profile(name, depth, combined, fetched, llm)
     if profile is None:
         profile = _deterministic_profile(name, depth, fetched, combined)
+    return _backfill_overview_facts(profile, combined)
+
+
+def _backfill_overview_facts(profile: CompanyProfile, combined: str) -> CompanyProfile:
+    """Fill the general-overview facets (primary business, HQ/locations, year founded) from the
+    fetched text when the synthesis left them blank — so the overview leads with them regardless
+    of which path built the profile. Grounded, regex-based, never invented."""
+    from jobsearch.engines.assistant import web_research as wr
+
+    if not profile.industry:
+        profile.industry = wr._industry(combined)
+    if not profile.founded:
+        profile.founded = wr._founded(combined)
+    if not profile.hq:
+        profile.hq = wr._headquarters(combined)
+    if not profile.locations:
+        profile.locations = wr._locations(combined, profile.hq)
     return profile

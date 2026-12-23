@@ -187,6 +187,22 @@ _HQ_RE = re.compile(
     re.I,
 )
 _OFFICES_RE = re.compile(r"\b(?:offices?|locations?|presence)\s+in\s+([A-Z][\w.,'&\- ]{2,80})", re.I)
+#: Year the company began operating. Strong cues only (founded/established/incorporated) so a
+#: product "launched in 2023" is not misread as the founding year.
+_FOUNDED_RE = re.compile(
+    r"\b(?:founded|established|est\.?|incorporated|in\s+business\s+since|operating\s+since)"
+    r"\s+(?:in\s+|the\s+year\s+)?((?:18|19|20)\d{2})\b",
+    re.I,
+)
+#: Primary business: "<Name> is a[n] <...> company/firm/retailer/…" or a "provider of <…>" phrase.
+_INDUSTRY_RE = re.compile(
+    r"\bis\s+(?:a|an|the)\s+([\w,'&./\- ]{3,70}?\s+"
+    r"(?:company|corporation|firm|retailer|manufacturer|provider|platform|startup|chain|"
+    r"group|agency|bank|insurer|conglomerate|studio|publisher|network|marketplace))\b",
+    re.I,
+)
+_PROVIDER_RE = re.compile(
+    r"\b(?:provider|leader|specialist|pioneer|maker)\s+(?:of|in)\s+([\w,'&./\- ]{3,60})", re.I)
 _TICKER_RE = re.compile(r"\b(NASDAQ|NYSE|NYSE American|LSE|TSX|AMEX)\s*[:\-]\s*([A-Z]{1,6})\b")
 _PRICE_RE = re.compile(r"\$\s?(\d{1,5}(?:\.\d{1,2})?)")
 _RATING_RE = re.compile(r"\b([0-5](?:\.\d)?)\s*(?:/|out of)\s*5\b")
@@ -228,7 +244,8 @@ def _locations(text: str, hq: str) -> list[str]:
         out.append(hq)
     m = _OFFICES_RE.search(text)
     if m:
-        for part in re.split(r",| and ", m.group(1)):
+        raw = re.split(r"[.;\n]", m.group(1))[0]   # stop at the sentence end, not the next clause
+        for part in re.split(r",| and ", raw):
             p = part.strip(" .,:;")[:40]
             if p and p.lower() not in {x.lower() for x in out}:
                 out.append(p)
@@ -284,6 +301,29 @@ def _employee_feedback(text: str) -> str:
 
 def _rank(text: str) -> str:
     return _first_match(_RANK_RE, text)
+
+
+def _founded(text: str) -> str:
+    """The 4-digit year the company was founded, or '' — strong cues only, never a product year."""
+    m = _FOUNDED_RE.search(text)
+    return m.group(1) if m else ""
+
+
+def _industry(text: str) -> str:
+    """A short primary-business phrase (e.g. 'multinational technology company',
+    'provider of cloud infrastructure'), or '' when the pages don't state one plainly.
+
+    A 'provider/maker of <X>' phrase is preferred over a bare '<…> provider' noun, since the
+    object (what they provide) is the informative part."""
+    pm = _PROVIDER_RE.search(text)
+    if pm:
+        kind = re.search(r"(provider|leader|specialist|pioneer|maker)", pm.group(0), re.I)
+        val = f"{kind.group(1).lower()} of {pm.group(1)}"
+    else:
+        m = _INDUSTRY_RE.search(text)
+        val = m.group(1) if m else ""
+    val = re.sub(r"\s+", " ", val).strip(" .,:;")
+    return val[:80]
 
 
 def _prep_sources(sources: list[dict]) -> tuple[str, list[dict]]:

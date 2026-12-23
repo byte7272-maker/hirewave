@@ -7,7 +7,12 @@ offline via injected sources; the LLM path drops any uncited url."""
 
 from __future__ import annotations
 
-from jobsearch.engines.research.company import build_profile
+from jobsearch.engines.research.company import (
+    build_profile,
+    general_overview,
+    recite_profile,
+)
+from jobsearch.models.company import CompanyProfile
 
 _SRC = [
     {"url": "https://tc.example/acme-raises",
@@ -96,3 +101,52 @@ def test_llm_garbage_falls_back_to_deterministic():
     p = build_profile("Acme Corp", sources=_SRC, llm=_FakeLLM("not json at all"))
     # fell back: still a grounded profile from the sources
     assert p.news and all(n.url for n in p.news)
+
+
+# --- the general overview: name, primary business, locations, years of operation -----------
+_OVERVIEW_SRC = [
+    {"url": "https://wiki.example/acme", "title": "About",
+     "text": ("Acme Corp is a leading analytics software company founded in 2010. Acme is "
+              "headquartered in Austin, Texas, with offices in New York and London. The company "
+              "raised $50 million in a Series B round and is hiring across engineering.")},
+]
+
+
+def test_build_extracts_primary_business_and_year_founded():
+    p = build_profile("Acme Corp", sources=_OVERVIEW_SRC)
+    assert "analytics software company" in p.industry.lower()
+    assert p.founded == "2010"
+    assert "Austin" in (p.hq or "") and any("Austin" in loc for loc in p.locations)
+
+
+def test_recite_leads_with_the_general_overview():
+    p = build_profile("Acme Corp", sources=_OVERVIEW_SRC)
+    reply = recite_profile(p)["reply"]
+    first = reply.split(". ")[0]
+    # the OPENING sentence orients: name, primary business, year founded + age, HQ
+    assert first.startswith("Acme Corp is a")
+    assert "analytics software company" in first.lower()
+    assert "founded in 2010 (~" in first and "in operation" in first
+    assert "headquartered in Austin" in first
+
+
+def test_general_overview_composes_only_present_facets():
+    # all facets present
+    full = CompanyProfile(name="Globex", industry="biotech firm", founded="1998",
+                          hq="Boston, MA", locations=["Boston, MA", "San Diego"])
+    line = general_overview(full)
+    assert line.startswith("Globex is a biotech firm")
+    assert "founded in 1998 (~" in line and "headquartered in Boston, MA" in line
+    assert "offices in San Diego" in line
+    # sparse: no fabricated clauses, no dangling commas, ends clean
+    bare = general_overview(CompanyProfile(name="Initech"))
+    assert bare == "Initech."
+    # business only, no year/location → no trailing ", "
+    biz_only = general_overview(CompanyProfile(name="Hooli", industry="search company"))
+    assert biz_only == "Hooli is a search company."
+
+
+def test_general_overview_does_not_double_the_article():
+    # an industry phrase that already begins with an article keeps a single one
+    line = general_overview(CompanyProfile(name="Stark", industry="a defense contractor"))
+    assert line == "Stark is a defense contractor." and "is a a " not in line
