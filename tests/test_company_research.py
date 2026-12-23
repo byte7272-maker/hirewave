@@ -174,6 +174,25 @@ def test_messy_wikitext_and_nav_do_not_leak_into_the_profile():
     assert reply.startswith("Acme Corporation is a")
 
 
+def test_wikipedia_infobox_flat_text_does_not_poison_the_overview():
+    # a real failure mode: once {{templates}} are stripped, infobox labels run flat into values
+    # ("South San Francisco Type Private Industry …") and a press-release line precedes nothing.
+    raw = ("Stripe, Inc. is an Irish-American multinational financial services and software as a "
+           "service (SaaS) company dual-headquartered in South San Francisco, California and "
+           "Dublin, Ireland. Type Private Industry Financial services Founded 2009 Headquarters "
+           "South San Francisco. In 2024 Stripe was named a leader of IDC MarketScape for sales "
+           "and use tax automation software.")
+    p = build_profile("Stripe", sources=[{"url": "https://en.wikipedia.org/wiki/Stripe",
+                                           "title": "Wikipedia", "text": raw}])
+    # the real line of business wins over the press-release "named a leader of <award>"
+    assert "financial services" in p.industry.lower() and "IDC MarketScape" not in p.industry
+    # HQ is cut at the next infobox label, not run together with "Type Private Industry…"
+    assert p.hq == "South San Francisco, California"
+    assert p.founded == "2009"
+    assert recite_profile(p)["reply"].startswith(
+        "Stripe is an Irish-American multinational financial services")
+
+
 def test_general_overview_does_not_double_the_article():
     # an industry phrase that already begins with an article keeps a single one
     line = general_overview(CompanyProfile(name="Stark", industry="a defense contractor"))

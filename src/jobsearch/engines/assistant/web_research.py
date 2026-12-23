@@ -219,15 +219,26 @@ _FOUNDED_RE = re.compile(
     r"[^.\n]{0,60}?\b((?:18|19|20)\d{2})\b",
     re.I,
 )
-#: Primary business: "<Name> is a[n] <...> company/firm/retailer/…" or a "provider of <…>" phrase.
+#: Primary business: "<Name> is a[n] <...> company/firm/retailer/…" (with an optional "of <…>"
+#: tail so "provider of cloud infrastructure" is captured whole), or a bare "provider of <…>".
 _INDUSTRY_RE = re.compile(
-    r"\bis\s+(?:a|an|the)\s+([\w,'&./\- ]{3,70}?\s+"
+    r"\bis\s+(?:a|an|the)\s+([\w,'&./()\- ]{3,95}?\s+"
     r"(?:company|corporation|firm|retailer|manufacturer|provider|platform|startup|chain|"
-    r"group|agency|bank|insurer|conglomerate|studio|publisher|network|marketplace))\b",
+    r"group|agency|bank|insurer|conglomerate|studio|publisher|network|marketplace)"
+    r"(?:\s+of\s+[\w,'&./()\- ]{3,40})?)\b",
     re.I,
 )
 _PROVIDER_RE = re.compile(
-    r"\b(?:provider|leader|specialist|pioneer|maker)\s+(?:of|in)\s+([\w,'&./\- ]{3,60})", re.I)
+    r"\b(?:provider|leader|specialist|pioneer|maker)\s+(?:of|in)\s+([\w,'&./()\- ]{3,60})", re.I)
+#: Wikipedia infobox field labels. Once {{templates}} are stripped, these capitalized labels run
+#: flat into neighbouring values ("… South San Francisco Type Private Industry Financial services").
+#: Case-SENSITIVE so a value is cut at the next label without touching lowercase prose.
+_INFOBOX_LABEL = re.compile(
+    r"\s+(?:Type|Industry|Founded|Founders?|Founder|Headquarters|Revenue|Products?|Services|"
+    r"Key\s+people|Number\s+of\s+employees|Employees|Website|Subsidiaries|Operating\s+income|"
+    r"Net\s+income|Total\s+(?:assets|equity)|Area\s+served|Traded\s+as|Parent|Divisions|Owner|"
+    r"Formerly|Native\s+name|Headquartered)\b"
+)
 _TICKER_RE = re.compile(r"\b(NASDAQ|NYSE|NYSE American|LSE|TSX|AMEX)\s*[:\-]\s*([A-Z]{1,6})\b")
 _PRICE_RE = re.compile(r"\$\s?(\d{1,5}(?:\.\d{1,2})?)")
 _RATING_RE = re.compile(r"\b([0-5](?:\.\d)?)\s*(?:/|out of)\s*5\b")
@@ -254,8 +265,9 @@ def _first_match(rx: re.Pattern, text: str) -> str:
     if not m:
         return ""
     val = (m.group(1) if m.groups() else m.group(0)).strip(" .,:;")
-    # trim a trailing clause, then any dangling punctuation
+    # trim a trailing clause, an infobox label that ran in flat, then any dangling punctuation
     head = re.split(r"[.;\n]| and | with | that | which ", val)[0]
+    head = _INFOBOX_LABEL.split(head)[0]
     return head.strip().strip(",").strip()[:80]
 
 
@@ -338,17 +350,24 @@ def _industry(text: str) -> str:
     """A short primary-business phrase (e.g. 'multinational technology company',
     'provider of cloud infrastructure'), or '' when the pages don't state one plainly.
 
-    A 'provider/maker of <X>' phrase is preferred over a bare '<…> provider' noun, since the
-    object (what they provide) is the informative part."""
-    pm = _PROVIDER_RE.search(text)
-    if pm:
-        kind = re.search(r"(provider|leader|specialist|pioneer|maker)", pm.group(0), re.I)
-        val = f"{kind.group(1).lower()} of {pm.group(1)}"
+    The "<Name> is a[n] … company" lead is preferred (it states the real line of business); a bare
+    "provider/maker of <X>" phrase is only a fallback, so a press-release "named a leader of <award>"
+    never wins over the actual business description."""
+    m = _INDUSTRY_RE.search(text)
+    if m:
+        val = m.group(1)
     else:
-        m = _INDUSTRY_RE.search(text)
-        val = m.group(1) if m else ""
+        pm = _PROVIDER_RE.search(text)
+        if pm:
+            kind = re.search(r"(provider|leader|specialist|pioneer|maker)", pm.group(0), re.I)
+            val = f"{kind.group(1).lower()} of {pm.group(1)}"
+        else:
+            val = ""
+    val = _INFOBOX_LABEL.split(val)[0]
     val = re.sub(r"\s+", " ", val).strip(" .,:;")
-    return val[:80]
+    if len(val) > 100:                      # trim at a word boundary, never mid-word
+        val = val[:100].rsplit(" ", 1)[0]
+    return val
 
 
 def _prep_sources(sources: list[dict]) -> tuple[str, list[dict]]:

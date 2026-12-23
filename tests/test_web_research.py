@@ -151,8 +151,11 @@ def test_industry_reads_primary_business_phrase():
         "Apple is an American multinational technology company based in Cupertino.").lower()
     assert "retailer" in web_research._industry(
         "Target is a big-box retailer operating stores nationwide.").lower()
-    # provider-of phrasing
+    # provider-of phrasing is captured whole (with its object)
+    assert "provider of cloud infrastructure" in web_research._industry(
+        "Cloudy is a leading provider of cloud infrastructure.").lower()
+    # a flattened Wikipedia infobox value is cut at the next field label, not run together
     assert web_research._industry(
-        "Cloudy is a leading provider of cloud infrastructure.").lower().startswith("provider of")
+        "Globex is a biotech firm Founded 1998 Headquarters Boston").lower() == "biotech firm"
     # nothing stated plainly → empty, not a guess
     assert web_research._industry("They do many things in many places.") == ""
