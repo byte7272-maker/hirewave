@@ -4,6 +4,7 @@ from jobsearch.engines.sourcing.aggregator import AggregationResult, JobAggregat
 from jobsearch.engines.sourcing.email_import import ParsedAlert, parse_job_alert
 from jobsearch.engines.sourcing.saved_search import SavedSearchEngine
 from jobsearch.engines.sourcing.sources import (
+    CareerOneStopSource,
     HttpAggregatorJobSource,
     JobQuery,
     JobSource,
@@ -14,6 +15,7 @@ from jobsearch.engines.sourcing.sources import (
 
 __all__ = [
     "AggregationResult",
+    "CareerOneStopSource",
     "HttpAggregatorJobSource",
     "JobAggregator",
     "JobQuery",

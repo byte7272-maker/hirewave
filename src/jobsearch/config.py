@@ -389,6 +389,13 @@ class Settings(BaseSettings):
     usajobs_api_key: str = Field(default="", validation_alias="JOBSEARCH_USAJOBS_API_KEY")
     usajobs_user_agent: str = Field(default="", validation_alias="JOBSEARCH_USAJOBS_EMAIL")
 
+    #: CareerOneStop / NLx (National Labor Exchange, DOL) — aggregates state job banks and
+    #: public-sector postings. DORMANT until BOTH a userId and an API token are set: the Jobs API
+    #: is gated behind an NLx data-request approval (nlxresearchhub.org/request-nlx-data), so this
+    #: stays off by default and, when enabled, runs ALONGSIDE any other configured source.
+    careeronestop_user_id: str = Field(default="", validation_alias="JOBSEARCH_CAREERONESTOP_USER_ID")
+    careeronestop_api_token: str = Field(default="", validation_alias="JOBSEARCH_CAREERONESTOP_TOKEN")
+
     # --- Employer-site verification (is the posting really available?) ------
     # "mock" = deterministic offline check (default). "http" = actually fetch the
     # posting URL / company site to confirm the job still exists (best-effort;

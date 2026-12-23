@@ -529,3 +529,112 @@ def test_usajobs_federal_postings_flow_through_the_aggregator():
     assert r.ingested == 2 and "usajobs" in r.sources
     titles = {jobs.get(jid).title for jid in r.job_ids}
     assert "IT Specialist (DATA MANAGEMENT)" in titles
+
+
+# --- CareerOneStop / NLx: the dormant phase-2 government aggregator --------------------------
+_C1S_PAYLOAD = {
+    "JobCount": "2",
+    "Jobs": [
+        {
+            "JvId": "25206ecfe4954376b3943722f89fd1c08003",
+            "JobTitle": "Public Health Analyst",
+            "Company": "State of Illinois",
+            "DescriptionSnippet": "Support statewide public-health reporting and data systems.",
+            "AcquisitionDate": "2026-12-05T06:24:04-04:00",
+            "URL": "https://de.jobsyn.org/25206ecfe4954376b3943722f89fd1c08003",
+            "Location": "Chicago, IL",
+            "Fc": False,
+        },
+        {
+            "JvId": "7f6f3a72600c4085878258d22d81a9878003",
+            "JobTitle": "Remote Grants Coordinator",
+            "Company": "County of Cook",
+            "DescriptionSnippet": "Coordinate federal and state grant programs.",
+            "AcquisitionDate": "2026-12-08T07:00:07-04:00",
+            "URL": "https://de.jobsyn.org/7f6f3a72600c4085878258d22d81a9878003",
+            "Location": "Remote",
+            "Fc": False,
+        },
+    ],
+}
+
+
+def _c1s(payload=_C1S_PAYLOAD):
+    from jobsearch.engines.sourcing import CareerOneStopSource
+    captured = {}
+
+    def fake_get(url, headers, params):
+        captured["url"], captured["headers"], captured["params"] = url, headers, params
+        return payload
+
+    return CareerOneStopSource("user-123", "tok-abc", get=fake_get), captured
+
+
+def test_careeronestop_normalizes_postings_to_jobinput():
+    src, _ = _c1s()
+    rows = src.search(JobQuery(role="analyst", location="Chicago, IL", limit=25))
+    assert len(rows) == 2
+    a, b = rows
+    assert a["source_platform"] == "careeronestop"
+    assert a["external_id"] == "25206ecfe4954376b3943722f89fd1c08003"
+    assert a["title"] == "Public Health Analyst" and a["company"] == "State of Illinois"
+    assert a["location"] == "Chicago, IL" and a["remote"] is False
+    assert a["url"].startswith("https://de.jobsyn.org/")
+    assert a["description"].startswith("Support statewide")
+    assert a["salary_range"] is None            # the List Jobs API carries no structured pay
+    # remote is inferred from the location/title text
+    assert b["remote"] is True
+
+
+def test_careeronestop_builds_the_path_and_auth_the_api_requires():
+    src, captured = _c1s()
+    src.search(JobQuery(role="data analyst", location="Chicago, IL", limit=5))
+    # Bearer token header + the userId as a PATH segment (not a header/query)
+    assert captured["headers"]["Authorization"] == "Bearer tok-abc"
+    assert captured["headers"]["Accept"] == "application/json"
+    assert captured["url"].startswith("https://api.careeronestop.org/v2/jobsearch/user-123/")
+    # keyword + location are URL-encoded path segments; pageSize carries the limit
+    assert "data%20analyst" in captured["url"] and "Chicago%2C%20IL" in captured["url"]
+    assert captured["url"].rstrip("/").split("/")[-2] == "5"       # pageSize segment
+    assert captured["params"]["enableJobDescriptionSnippet"] == "true"
+
+
+def test_careeronestop_defaults_keyword_and_location_when_absent():
+    src, captured = _c1s()
+    src.search(JobQuery(role="", location="61299", limit=10))
+    # keyword "0" means "all jobs in this location"; location kept
+    assert "/0/61299/" in captured["url"]
+    # an empty role AND empty location is an invalid nationwide "all jobs" query → no call
+    src2, cap2 = _c1s()
+    assert src2.search(JobQuery(role="", location="")) == []
+    assert cap2 == {}
+
+
+def test_careeronestop_bad_response_yields_no_results_not_an_error():
+    src, _ = _c1s(payload={})
+    assert src.search(JobQuery(role="x")) == []
+
+
+def test_build_job_sources_adds_careeronestop_only_when_both_creds_set():
+    from jobsearch.config import Settings
+    from jobsearch.engines.sourcing import CareerOneStopSource, build_job_sources
+
+    none = build_job_sources(Settings(JOBSEARCH_CAREERONESTOP_USER_ID="",
+                                      JOBSEARCH_CAREERONESTOP_TOKEN=""))
+    assert not any(isinstance(s, CareerOneStopSource) for s in none)   # dormant by default
+    both = build_job_sources(Settings(JOBSEARCH_CAREERONESTOP_USER_ID="u",
+                                      JOBSEARCH_CAREERONESTOP_TOKEN="t"))
+    assert any(isinstance(s, CareerOneStopSource) for s in both)
+    half = build_job_sources(Settings(JOBSEARCH_CAREERONESTOP_USER_ID="u",
+                                      JOBSEARCH_CAREERONESTOP_TOKEN=""))
+    assert not any(isinstance(s, CareerOneStopSource) for s in half)   # needs BOTH
+
+
+def test_careeronestop_postings_flow_through_the_aggregator():
+    src, _ = _c1s()
+    jobs = InMemoryRepository(id_attr="id")
+    agg = JobAggregator([src], jobs, VerificationEngine(), {})
+    r = agg.search(JobQuery(role="analyst", location="Chicago, IL"), owner_id="u-nlx")
+    assert r.ingested == 2 and "careeronestop" in r.sources
+    titles = {jobs.get(jid).title for jid in r.job_ids}
+    assert "Public Health Analyst" in titles

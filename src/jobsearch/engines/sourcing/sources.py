@@ -272,6 +272,96 @@ class UsaJobsSource:
         }
 
 
+class CareerOneStopSource:
+    """CareerOneStop / NLx (the National Labor Exchange, sponsored by the U.S. Department of Labor):
+    aggregates state job banks and public-sector postings. Normalizes each hit into the ``JobInput``
+    shape, so it fans out and de-dupes through the aggregator like any other source. Never raises
+    into the agent — an outage or a bad response yields no results.
+
+    DORMANT phase-2 source: the Jobs API is gated behind an NLx data-request approval
+    (nlxresearchhub.org/request-nlx-data), which issues a ``userId`` and an API token. Until BOTH
+    are configured, ``build_job_sources`` never constructs this, so nothing calls the API.
+
+    Auth (per CareerOneStop Web API docs): ``Authorization: Bearer <token>`` + ``Accept: json``;
+    the ``userId`` is a path segment. The resource is wholly path-parameterised:
+    ``/v2/jobsearch/{userId}/{keyword}/{location}/{radius}/{sortColumns}/{sortOrder}/{startRecord}/
+    {pageSize}/{days}``. Inject ``get`` in tests to exercise normalization offline.
+    """
+
+    name = "careeronestop"
+    BASE_URL = "https://api.careeronestop.org/v2/jobsearch"
+    RADIUS_MILES = 25     # applies to city/ZIP searches; ignored for a nationwide ("US") search
+    DAYS_BACK = 30        # recent postings; "0" would mean all ages
+
+    def __init__(self, user_id: str, api_token: str, *, timeout: float = 20.0, get=None) -> None:
+        self._user_id = user_id
+        self._token = api_token
+        self._timeout = timeout
+        self._get = get   # optional (url, headers, params) -> dict, for tests
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
+
+    def _url(self, query: JobQuery) -> str:
+        from urllib.parse import quote
+
+        # keyword "0" = "all jobs in this location"; a real location is required for that form.
+        keyword = (query.role or "").strip() or "0"
+        location = (query.location or "").strip() or "US"
+        page_size = max(1, min(query.limit or 25, 250))
+        segs = [self._user_id, keyword, location, str(self.RADIUS_MILES),
+                "0", "0", "0", str(page_size), str(self.DAYS_BACK)]
+        return self.BASE_URL + "/" + "/".join(quote(str(s), safe="") for s in segs)
+
+    def _fetch(self, url: str, params: dict) -> dict:
+        if self._get is not None:
+            return self._get(url, self._headers(), params) or {}
+        import httpx  # pragma: no cover - network
+
+        try:  # pragma: no cover - network
+            resp = httpx.get(url, headers=self._headers(), params=params, timeout=self._timeout)
+            resp.raise_for_status()
+            return resp.json()
+        except (httpx.HTTPError, ValueError):  # pragma: no cover - network
+            return {}
+
+    def search(self, query: JobQuery) -> list[dict]:
+        # "all jobs" (keyword 0) is invalid nationwide; the API requires a real keyword there.
+        if not (query.role or "").strip() and not (query.location or "").strip():
+            return []
+        params = {"showFilters": "false", "enableJobDescriptionSnippet": "true",
+                  "enableMetaData": "false"}
+        data = self._fetch(self._url(query), params) or {}
+        items = data.get("Jobs") or []
+        out: list[dict] = []
+        for it in items:
+            if isinstance(it, dict):
+                row = self._normalize(it)
+                if row.get("title"):
+                    out.append(row)
+        return out
+
+    @staticmethod
+    def _normalize(item: dict) -> dict:
+        loc = str(item.get("Location") or "")
+        title = str(item.get("JobTitle") or "")
+        remote = "remote" in f"{loc} {title}".lower()
+        return {
+            "source_platform": "careeronestop",
+            "external_id": str(item.get("JvId") or ""),
+            "title": title,
+            "company": str(item.get("Company") or ""),
+            "company_domain": "",
+            "location": loc,
+            "remote": remote,
+            "description": str(item.get("DescriptionSnippet") or ""),
+            "requirements": [],
+            "salary_range": None,
+            "posted_at": str(item.get("AcquisitionDate") or ""),
+            "url": str(item.get("URL") or ""),
+        }
+
+
 def build_job_sources(settings: Optional[Settings] = None) -> list[JobSource]:
     s = settings or get_settings()
     sources: list[JobSource] = []
@@ -282,5 +372,10 @@ def build_job_sources(settings: Optional[Settings] = None) -> list[JobSource]:
     if s.usajobs_api_key and s.usajobs_user_agent:
         sources.append(UsaJobsSource(
             s.usajobs_api_key, s.usajobs_user_agent, timeout=s.job_source_timeout_seconds))
+    # CareerOneStop/NLx: dormant until the NLx-approved userId + token are both set.
+    if s.careeronestop_user_id and s.careeronestop_api_token:
+        sources.append(CareerOneStopSource(
+            s.careeronestop_user_id, s.careeronestop_api_token,
+            timeout=s.job_source_timeout_seconds))
     # Nothing real configured → the offline mock keeps dev/test fully functional.
     return sources or [MockJobSource()]
