@@ -75,6 +75,11 @@ def company_profile(
 
     profile = build_profile(name, depth=depth, settings=state.settings, llm=_research_llm(state))
     store_profile(state.companies, profile)
+    # Record that the user researched an employer (a fresh build, not a cache hit) so the
+    # activity recap and the assistant's "have you researched a company yet?" discovery signal
+    # are accurate. Best-effort — logging never affects the response.
+    state.log_activity(user.id, "reviewed", "job", subject_label=name, topic="research",
+                       detail="company research")
     return _response(profile, cached=False)
 
 

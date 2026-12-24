@@ -11747,3 +11747,71 @@ Each interaction: `{ id, kind, note, at }`, already sorted newest-first. `stage`
 
 *(Backend: `models/recruiter.py` + `GET/POST/PATCH/DELETE /api/v1/recruiters` and
 `POST /api/v1/recruiters/{id}/interactions`; persisted per user like every other resource.)*
+
+---
+
+## P399 — FIX: the Discover nudges aren't rendering (the backend returns them; the UI never shows them)
+
+**Why:** This is a focused follow-up to P397. On a live, signed-in account the Discover backend is working
+— `GET /api/v1/assistant/discover` returns ranked nudges — but **no Discover section appears in the app**.
+The capability was specified in P397 but isn't actually fetched/rendered, so the single most important
+one (the "Run a campaign" nudge for a user sitting on strong matches with no campaign) never surfaces. The
+fix is pure frontend wiring: **call the endpoint and render what it returns.** Do not reimplement the
+decision logic — the server already decided.
+
+**Confirmed live response** (real account, so you can code against the exact shape):
+
+```jsonc
+// GET /api/v1/assistant/discover   →  200
+{
+  "count": 3,
+  "nudges": [
+    { "feature": "tailor",           "severity": "...", "title": "Tailor your résumé to a job",
+      "message": "…ends in a question?", "cta": "Tailor my résumé",
+      "action": { "intent": "start_playbook", "slots": { "playbook": "tailor" } }, "lead": "…" },
+    { "feature": "research_company",  "title": "Research the company behind a match",
+      "cta": "Research Northwind Labs",
+      "action": { "intent": "research_company", "slots": { "company": "Northwind Labs" } }, "lead": "…" },
+    { "feature": "campaign",          "title": "Run an apply campaign",
+      "cta": "Start a campaign",
+      "action": { "intent": "start_playbook", "slots": { "playbook": "campaign" } }, "lead": "…" }
+  ],
+  "signals": { "strong_matches": 5, "total_matches": 20, "has_resume": true,
+               "has_active_campaign": false, "tailored_count": 0, "researched_count": 0,
+               "web_research_on": true, "top_company": "Northwind Labs",
+               "top_title": "Principal IT director", "activity_total": 45 }
+}
+```
+
+**What to do:**
+1. **On the right pane loading (and on sign-in), fetch `GET /api/v1/assistant/discover` with the auth
+   header.** If the current build never calls it, that's the bug — add the call. Render a **"Discover"
+   section**: one card per `nudges[]` item showing `title`, `message`, a primary button labelled `cta`
+   that fires `action` through the **same handler as `/assistant/interpret` results** (the button is the
+   "yes" — no new intent wiring), and a secondary "Not now" that dismisses it for the session.
+2. **`count === 0` → render nothing** (no empty shell). `count > 0` → the section is visible without the
+   user having to ask or speak.
+3. Verify the **session-scan path too**: `GET /assistant/session-scan` returns `has_discovery: true` and a
+   `items[]` entry with `kind: "discovery"`. If the landing brief silently drops non-`error`/activity
+   items, that's the same rendering gap — render the `discovery` item as a card with its `cta` button.
+4. Keep the persistent **"✨ What else can you do?"** chip from P397; if it isn't there, add it. It opens
+   the Discover section, or the capability board when `count` is 0.
+
+**Also (small backend change shipped alongside):** company research now **degrades gracefully** for an
+obscure or no-match employer. When the web pages found aren't actually about the company, the profile
+comes back with an honest overview ("…not enough public detail was found to summarize confidently") and
+**empty** `snapshot` / `industry` / `founded` / `hq` instead of garbled scraped values. **Render that
+state cleanly:** if `snapshot` is empty and the overview is the "not enough detail" line, show a simple
+"I couldn't find reliable info on {company} yet" card with the manual lookup links — don't render empty
+"Headquarters" / "Founded" rows or a half-filled snapshot.
+
+**Acceptance:**
+- On the live account above (5 strong matches, no campaign), the right pane shows a Discover section
+  including the **"Run an apply campaign"** card with a working "Start a campaign" button.
+- Dismissing a card hides it for the session; reopening via the chip brings the section back.
+- Researching an obscure/fictional company shows the honest "couldn't find reliable info" card, not a
+  snapshot full of junk (no "Founded 2026", no nonsense HQ).
+
+*(Backend unchanged for Discover — `GET /assistant/discover` already live and returning nudges. The
+self-silencing signals were also hardened: `tailored_count` now reads saved `tailored` résumé versions
+and company research is logged, so the tailor/research cards correctly stop appearing once used.)*

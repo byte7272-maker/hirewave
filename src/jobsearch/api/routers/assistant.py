@@ -341,8 +341,14 @@ def _discover_signals(state, user, user_id: str) -> dict:
     except Exception:  # noqa: BLE001 — discovery must never break the caller
         pass
     try:
-        sig["has_resume"] = any(not getattr(r, "is_sample", False)
-                                for r in state.resumes.find(user_id=user_id))
+        resumes = state.resumes.find(user_id=user_id)
+        sig["has_resume"] = any(not getattr(r, "is_sample", False) for r in resumes)
+        # Durable "has tailored" signal: any saved résumé version marked `tailored`. More
+        # reliable than the activity log, which only catches tailoring that went through the
+        # job-attached save path — so the tailor nudge self-silences for anyone who has tailored.
+        sig["tailored_count"] = sum(
+            1 for r in resumes for v in getattr(r, "versions", [])
+            if getattr(v, "source", "") == "tailored")
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -359,7 +365,9 @@ def _discover_signals(state, user, user_id: str) -> dict:
     try:
         summ = al.summarize(list(state.activity.find(user_id=user_id)))
         sig["activity_total"] = int(summ.get("total", 0) or 0)
-        sig["tailored_count"] = int(summ.get("by_verb", {}).get("tailored", 0) or 0)
+        # Keep the larger of the durable version count (set above) and the activity count.
+        sig["tailored_count"] = max(
+            sig["tailored_count"], int(summ.get("by_verb", {}).get("tailored", 0) or 0))
         sig["researched_count"] = int(summ.get("by_topic", {}).get("research", 0) or 0)
     except Exception:  # noqa: BLE001
         pass

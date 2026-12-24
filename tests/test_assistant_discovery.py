@@ -152,6 +152,25 @@ def test_discover_offers_the_tour_to_a_fresh_account():
     assert b["signals"]["activity_total"] == 0 and b["signals"]["has_active_campaign"] is False
 
 
+def test_discover_signals_reflect_durable_tailored_and_logged_research():
+    # The tailor/research nudges self-silence off durable state + the activity log — not a
+    # brittle single code path. A saved `tailored` résumé version and a logged research event
+    # both show up in the signals, so an active user won't be nudged toward what they've used.
+    state, c = _client()
+    h = _auth(c, email="sig@x.com")
+    uid = state.users.find(email="sig@x.com")[0].id
+    from jobsearch.models import Resume
+    from jobsearch.models.document import DocumentVersion
+
+    state.resumes.add(Resume(user_id=uid, is_sample=False,
+                             versions=[DocumentVersion(version=1, source="tailored", content="x")]))
+    state.log_activity(uid, "reviewed", "job", subject_label="Acme", topic="research")
+    sig = c.get("/api/v1/assistant/discover", headers=h).json()["signals"]
+    assert sig["has_resume"] is True
+    assert sig["tailored_count"] >= 1
+    assert sig["researched_count"] >= 1
+
+
 def test_session_scan_surfaces_a_discovery_for_a_fresh_account():
     _, c = _client()
     h = _auth(c)
