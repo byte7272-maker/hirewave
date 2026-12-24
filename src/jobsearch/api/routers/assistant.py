@@ -316,6 +316,73 @@ def _setup_wizard(state, user_id: str, goal_section: Optional[str]) -> dict:
             "done": sum(1 for s in steps if s["done"]), "total": len(steps)}
 
 
+def _discover_signals(state, user, user_id: str) -> dict:
+    """Gather the grounded signals the discovery engine ranks on (strong/total matches,
+    whether a résumé and an active campaign exist, how often the user has tailored and
+    researched, the web-research grant, the top match's company/title, and lifetime
+    activity volume). Every piece is best-effort — a hiccup in one never breaks the rest,
+    so discovery degrades to fewer signals rather than failing the landing/brief."""
+    from jobsearch.engines.assistant import activity_log as al
+
+    sig: dict = {
+        "strong_matches": 0, "total_matches": 0, "has_resume": False,
+        "has_active_campaign": False, "tailored_count": 0, "researched_count": 0,
+        "web_research_on": False, "top_company": "", "top_title": "", "activity_total": 0,
+    }
+    try:
+        from jobsearch.api.routers.dashboard import summary as _summary
+
+        m = _summary(user, state)["matches"]
+        sig["total_matches"] = int(m.get("total", 0) or 0)
+        sig["strong_matches"] = int(m.get("strong", 0) or 0)
+        top = m.get("top") or {}
+        sig["top_company"] = str(top.get("company", "") or "")
+        sig["top_title"] = str(top.get("title", "") or "")
+    except Exception:  # noqa: BLE001 — discovery must never break the caller
+        pass
+    try:
+        sig["has_resume"] = any(not getattr(r, "is_sample", False)
+                                for r in state.resumes.find(user_id=user_id))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from jobsearch.models.campaign import CAMPAIGN_ACTIVE
+
+        sig["has_active_campaign"] = any(
+            c.status == CAMPAIGN_ACTIVE for c in state.campaigns.list(user_id))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sig["web_research_on"] = bool(state.assistant.has(user_id, "web_research"))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        summ = al.summarize(list(state.activity.find(user_id=user_id)))
+        sig["activity_total"] = int(summ.get("total", 0) or 0)
+        sig["tailored_count"] = int(summ.get("by_verb", {}).get("tailored", 0) or 0)
+        sig["researched_count"] = int(summ.get("by_topic", {}).get("research", 0) or 0)
+    except Exception:  # noqa: BLE001
+        pass
+    return sig
+
+
+@router.get("/discover")
+def discover(user: CurrentUser, state: StateDep, limit: int = Query(4, ge=1, le=4)) -> dict:
+    """Capabilities worth introducing to this user right now — a ranked list of discovery
+    nudges (run a campaign, tailor the résumé, research an employer, the what-I-can-do tour)
+    for a persistent "Discover" surface. Each nudge is self-silencing: it appears only when
+    the feature is both relevant (the user has what it needs) and undiscovered (they haven't
+    used it), so a fully-activated user gets an empty list. Read-only; every nudge carries the
+    concrete ``{intent, slots}`` action that runs it, so the surface can launch, not just
+    describe. The same nudges are folded into the once-per-session landing brief
+    (``/session-scan``) so the assistant offers one on its own."""
+    from jobsearch.engines.assistant import discovery as disco
+
+    sig = _discover_signals(state, user, user.id)
+    nudges = disco.discover(limit=limit, **sig)
+    return {"count": len(nudges), "nudges": nudges, "signals": sig}
+
+
 @router.get("/capability-map")
 def capability_map(user: CurrentUser, state: StateDep) -> dict:
     """The full-view capability board: collapsible chips organized by the app's major functions,
@@ -653,10 +720,22 @@ def session_scan(
         except Exception:  # noqa: BLE001 — a scan must never fail the session
             pass
 
+    # Discovery nudges — a relevant capability the user hasn't found yet (campaigns,
+    # tailoring, employer research, the what-I-can-do tour). Self-silencing, so an
+    # activated user gets none; surface at most one on landing so it offers, never nags.
+    discoveries: list[dict] = []
+    try:
+        from jobsearch.engines.assistant import discovery as disco
+
+        discoveries = disco.discover(limit=1, **_discover_signals(state, user, user.id))
+    except Exception:  # noqa: BLE001 — a scan must never fail the session
+        discoveries = []
+
     brief = scan_engine.scan(
         errors=list(state.assistant_errors.find(user_id=user.id)),
         activity_events=list(state.activity.find(user_id=user.id)),
         reportables=reportables[:2],
+        discoveries=discoveries,
     )
     if session_id:
         if len(_SCANNED_SESSIONS) > 2000:

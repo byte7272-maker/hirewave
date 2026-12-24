@@ -11617,3 +11617,75 @@ application views. For an ordinary board they are all empty/false, so they rende
 disclaimer on detail, its apply button reads "Apply on USAJOBS" and opens the official posting in a new
 tab, and it offers no auto-apply/campaign/prepare controls. An ordinary LinkedIn/Indeed posting looks
 exactly as it does today (all four fields empty/false → nothing new rendered).
+
+---
+
+## P397 — Make the big features findable: Discover nudges + always-visible doors to campaigns, tailoring, company research, and "what I can do"
+
+**Why:** The app can already run apply **campaigns**, **tailor** the résumé to a job, **research an
+employer** on the web, and show a full **"what I can do"** board — but testers don't find them. They're a
+click too deep, or they only pay off once you think to ask, so people never discover they exist. The
+backend now does two things to fix that, and this prompt surfaces both: (1) a **discovery engine** that
+decides, from the user's real state, which of these capabilities is worth introducing *right now* — and
+only when it's both relevant and unused, so it never nags; and (2) the entry points are all reachable
+through intents the assistant already understands. The frontend's job: render the nudges, and make the
+four doors visible instead of buried. No frontend logic decides what's relevant — trust the backend.
+
+### A. The "Discover" surface (new)
+
+**Endpoint:** `GET /api/v1/assistant/discover` → `{ count, nudges[], signals }`. Each nudge is a
+self-contained, launchable card:
+
+| Field | Meaning |
+|---|---|
+| `feature` | `campaign` \| `tailor` \| `research_company` \| `capability_tour` — for an icon/key, not for logic |
+| `title` | Short card title, e.g. "Run a campaign", "Tailor your résumé to a job" |
+| `message` | One plain-language paragraph — the card body (ends in a question) |
+| `cta` | The button label, e.g. "Start a campaign", "Research Acme Corp", "Show me what you can do" |
+| `action` | `{ intent, slots }` — run this through the SAME path as `/assistant/interpret` results (the button IS the "yes"). No new wiring: `start_playbook`+`campaign`, `start_playbook`+`tailor`, `research_company`+`{company}`, `what_can_i_do`. |
+
+- Render the nudges as a **"Discover" section in the right pane** (below the current task, above the
+  activity recap), each as a card with its `title`, `message`, and a primary button labelled `cta` that
+  fires `action`. A secondary "Not now" dismisses the card for the session.
+- `nudges` is already ranked (best first) and capped at 4. **When it's empty, render nothing** — an
+  activated user who already does all four has no Discover section. Don't show an empty shell.
+- Also expose a small, persistent **"Discover" / "✨ What else can you do?"** affordance (e.g. a chip at
+  the top of the right pane) that opens this section on demand, so it's reachable even when the landing
+  brief has moved on. If `count` is 0, the chip can still open the full capability board (`what_can_i_do`).
+
+### B. Landing brief already includes the top nudge
+
+`GET /assistant/session-scan` now returns `has_discovery` and, in `items[]`, a `{ kind: "discovery",
+feature, title, message, action, cta }` entry (ordered after any "fix this" reportables, before the
+activity recap). Its `speak` line ends with the nudge's short question. **Render that discovery item as a
+card with its `cta` button** (same `action` path as above) right in the session-landing brief — this is
+how the assistant offers a feature "on its own" the moment you arrive. One per session; it's self-silencing.
+
+### C. Make the four doors visible (not just voice-discoverable)
+
+Independently of the nudges, these must be reachable by eye, every session:
+
+1. **Campaigns** — a top-level nav/menu item (alongside Matches, Documents, Applications), not hidden
+   behind the assistant. Its empty state has a "Start a campaign" button → `start_playbook`/`campaign`.
+2. **Tailor to this job** — a visible button on **every match card and job detail**, next to Save/Apply
+   → `start_playbook`/`tailor` (with the focused `job_id` in context). Today it's only a voice command.
+3. **Research this company** — a visible button on each match card / job detail → `research_company`
+   with that posting's company. If web research is off, the action already returns a soft
+   `needs_permission` offer (don't 403) — render it as a one-tap "turn it on" prompt, never a dead end.
+4. **"What I can do"** — a persistent, labelled entry (e.g. a "✨ What I can do" button in the assistant
+   pane header) → `what_can_i_do`, which opens the capability board (`/assistant/capability-map`, already
+   built with its five grouped doors + setup wizard). Don't bury the board behind a voice-only phrase.
+
+**Acceptance:**
+- A brand-new account lands and the brief offers the tour ("…want the quick tour of what I can do?") with
+  a working button; the Discover section shows the tour card.
+- A user with a pile of strong matches and no campaign sees a "Run a campaign" Discover card; once a
+  campaign is active it disappears. A user who's never tailored sees "Tailor your résumé to a job"; after
+  tailoring once it's gone. Same for "Research {top company}" until they've researched an employer.
+- Every match card shows visible **Tailor** and **Research company** buttons; Campaigns is a top-level
+  nav item; the assistant pane has a persistent **"What I can do"** button opening the capability board.
+- A fully-activated user (runs campaigns, has tailored and researched) sees **no** Discover section — no
+  empty shell, no nagging.
+
+*(Backend: `engines/assistant/discovery.py` + `GET /assistant/discover`; folded into `/session-scan`.
+All four `action` intents already resolve through `/assistant/interpret`.)*
