@@ -132,6 +132,16 @@ from jobsearch.models.resume_schema import (
     ResumeSkill,
     ResumeWork,
 )
+from jobsearch.models.recruiter import (
+    DEFAULT_INTERACTION_KIND,
+    DEFAULT_STAGE,
+    INTERACTION_KINDS,
+    RECRUITER_STAGES,
+    RecruiterContact,
+    RecruiterInteraction,
+    normalize_kind,
+    normalize_stage,
+)
 from jobsearch.models.screener import ScreenerAnswer
 from jobsearch.models.signup import SignupInvite
 from jobsearch.models.practice import PracticeSession, PracticeSignal, PracticeStatus
@@ -276,6 +286,14 @@ __all__ = [
     "BUILTIN_TEMPLATES",
     "TEMPLATE_CATEGORIES",
     "StoredDocument",
+    "RecruiterContact",
+    "RecruiterInteraction",
+    "RECRUITER_STAGES",
+    "INTERACTION_KINDS",
+    "DEFAULT_STAGE",
+    "DEFAULT_INTERACTION_KIND",
+    "normalize_stage",
+    "normalize_kind",
     "ScreenerAnswer",
     "SignupInvite",
     "User",

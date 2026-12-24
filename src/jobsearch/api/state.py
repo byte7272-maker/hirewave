@@ -318,6 +318,9 @@ class AppState:
         # questions (driver's license, years of experience, work authorization…).
         self.screener_answers = repos.screener_answers
         self.screener = ScreenerMemory(repo=repos.screener_answers)
+        # Recruiter contacts — a per-user CRM of the recruiters/referrers helping the
+        # seeker, with an embedded touchpoint log and optional follow-up reminders.
+        self.recruiter_contacts = repos.recruiter_contacts
         self.auto_apply = AutoApplyEngine(
             assistant=self.assistant,
             sessions=repos.session_store,

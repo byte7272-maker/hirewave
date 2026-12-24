@@ -11689,3 +11689,61 @@ Independently of the nudges, these must be reachable by eye, every session:
 
 *(Backend: `engines/assistant/discovery.py` + `GET /assistant/discover`; folded into `/session-scan`.
 All four `action` intents already resolve through `/assistant/interpret`.)*
+
+---
+
+## P398 — Recruiter Contacts: a place to add and track the recruiters helping your search
+
+**Why:** Seekers work with recruiters, referrers, and hiring-manager contacts and lose track of who said
+what, which role each shared, and when to follow up. There's now a per-user **Recruiter Contacts** CRM in
+the backend — add a contact, move them through a relationship pipeline, log every touchpoint, and set a
+follow-up reminder. This prompt builds the UI for it. Everything is owner-scoped; the API returns 404 for
+anything that isn't the signed-in user's, so there's nothing to hide/guard client-side.
+
+**API (all under `/api/v1/recruiters`, JWT required):**
+
+| Call | Does |
+|---|---|
+| `GET /recruiters?stage=&q=&sort=` | List the user's contacts. `stage` filters to one pipeline stage; `q` searches name/agency/title/specialties; `sort` = `recent` (default, last-touched first) \| `name` \| `created`. |
+| `GET /recruiters/stages` | The fixed vocab: `{ stages[], interaction_kinds[] }` — use these for the board columns and the touchpoint-kind dropdown. **Don't hardcode them in the client.** |
+| `GET /recruiters/summary` | Board header: `{ total, by_stage{stage:count}, follow_ups_due }`. |
+| `POST /recruiters` | Create. Body: `name` (required) + `agency, title, email, phone, linkedin_url, specialties[], source, stage, notes, job_ids[], follow_up_at, follow_up_note`. |
+| `GET /recruiters/{id}` | One contact (full card, incl. `interactions[]`). |
+| `PATCH /recruiters/{id}` | Partial update — send only the fields that changed. |
+| `DELETE /recruiters/{id}` | Remove the contact. |
+| `POST /recruiters/{id}/interactions` | Log a touchpoint. Body: `kind` (one of `interaction_kinds`), `note`, optional `at`, optional `stage` to advance the pipeline in the same action. Returns the updated contact. |
+
+**A contact object:** `{ id, name, agency, title, email, phone, linkedin_url, specialties[], source, stage,
+notes, job_ids[], interactions[], last_contacted_at, follow_up_at, follow_up_note, created_at, updated_at }`.
+Each interaction: `{ id, kind, note, at }`, already sorted newest-first. `stage` is one of
+`new → contacted → active → interviewing → placed → archived`.
+
+**UI:**
+1. **Nav:** add **Recruiters** (or "Contacts") as a top-level nav item alongside Matches / Documents /
+   Applications / Campaigns. Its icon badges `follow_ups_due` from `/summary` when > 0 ("2 to follow up").
+2. **Board view (default):** a Kanban-style board, one column per `stage` (in the order the API lists),
+   each contact a card showing name, agency·title, specialty chips, `last_contacted_at` ("last touched
+   3d ago"), and a ⚠️ marker when `follow_up_at` is past. Dragging a card to another column `PATCH`es its
+   `stage`. Offer a **List view** toggle (a table sortable by the `sort` options) for people who prefer it.
+3. **Add contact:** a form/modal → `POST /recruiters`. `name` required; everything else optional. Stage
+   defaults to "new". Let them paste a LinkedIn URL and add specialty chips.
+4. **Contact detail (drawer/page):** the full card. Inline-editable fields `PATCH` on blur. A **timeline**
+   of `interactions` (icon per `kind`), with a "Log a touchpoint" composer → `POST .../interactions`
+   (kind dropdown from the vocab, a note, an optional date, and an optional "and move to <stage>"). A
+   **follow-up** control sets `follow_up_at` + `follow_up_note`; when overdue, show it prominently.
+5. **Tie-in to jobs (light):** on a match/job detail, a "Link a recruiter" affordance that attaches the
+   `job_id` to a contact (PATCH `job_ids`), and on the contact card list the linked postings. Optional but
+   valuable — skip if it complicates the first pass.
+6. Empty state: "Add the recruiters and referrers helping your search — keep their details, what they've
+   shared, and when to follow up, all in one place." with an **Add your first contact** button.
+
+**Acceptance:**
+- A user can add a recruiter, see them on the board under the right stage, open the card, log a call/email,
+  and watch "last touched" update; advancing the stage (drag, or via a logged touchpoint) moves the card.
+- Setting a follow-up for yesterday makes the card show an overdue marker and the nav badge increment; the
+  `/summary` counts match what's on screen.
+- Deleting a contact removes it; a second user never sees or can touch the first user's contacts.
+- Stages and touchpoint kinds come from `/recruiters/stages`, not hardcoded.
+
+*(Backend: `models/recruiter.py` + `GET/POST/PATCH/DELETE /api/v1/recruiters` and
+`POST /api/v1/recruiters/{id}/interactions`; persisted per user like every other resource.)*

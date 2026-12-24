@@ -45,6 +45,7 @@ from jobsearch.models import (
     PersonaVoice,
     PracticeSession,
     PracticeSignal,
+    RecruiterContact,
     ReminderPrefs,
     Resume,
     SavedAnswer,
@@ -93,6 +94,7 @@ class Repositories:
     custom_voices: Repository[CustomVoice]
     onboarding: Repository[OnboardingProgress]
     screener_answers: Repository[ScreenerAnswer]
+    recruiter_contacts: Repository[RecruiterContact]
     saved_searches: Repository[SavedSearch]
     saved_jobs: Repository[SavedJob]
     authenticity_records: Repository[JobAuthenticityRecord]
@@ -154,6 +156,7 @@ def build_repositories(
             custom_voices=InMemoryRepository(),
             onboarding=InMemoryRepository(id_attr="user_id"),
             screener_answers=InMemoryRepository(),
+            recruiter_contacts=InMemoryRepository(),
             saved_searches=InMemoryRepository(),
             saved_jobs=InMemoryRepository(),
             authenticity_records=InMemoryRepository(),
@@ -215,6 +218,7 @@ def build_repositories(
         custom_voices=repo("custom_voices"),
         onboarding=repo("onboarding"),
         screener_answers=repo("screener_answers"),
+        recruiter_contacts=repo("recruiter_contacts"),
         saved_searches=repo("saved_searches"),
         saved_jobs=repo("saved_jobs"),
         authenticity_records=repo("authenticity_records"),
