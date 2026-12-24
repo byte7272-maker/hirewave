@@ -273,20 +273,39 @@ def _first_match(rx: re.Pattern, text: str) -> str:
     return head.strip().strip(",").strip()[:80]
 
 
+#: Label/widget words that leak from a landing page's stat row into an HQ/location capture
+#: ("HQ Remote-first Open roles 7 Response time"). A real place name never contains these.
+_PLACE_JUNK = re.compile(
+    r"\b(open roles?|response time|status|active|projects?|current|featured|interface|"
+    r"products?|released|outreach|reviews?|rating|followers?|subscribe|sign up|log ?in|"
+    r"menu|home|about|contact|careers?|pricing|blog)\b", re.I)
+
+
+def _plausible_place(value: str) -> bool:
+    """Whether a captured HQ/location string actually looks like a place, not a run of
+    landing-page labels. A real place name carries no digits and none of the stat-row junk
+    words above (city/region names don't contain '7' or 'Response time')."""
+    v = (value or "").strip()
+    if not (2 <= len(v) <= 60) or any(ch.isdigit() for ch in v):
+        return False
+    return not _PLACE_JUNK.search(v)
+
+
 def _headquarters(text: str) -> str:
-    return _first_match(_HQ_RE, text)
+    hq = _first_match(_HQ_RE, text)
+    return hq if _plausible_place(hq) else ""
 
 
 def _locations(text: str, hq: str) -> list[str]:
     out: list[str] = []
-    if hq:
+    if hq and _plausible_place(hq):
         out.append(hq)
     m = _OFFICES_RE.search(text)
     if m:
         raw = re.split(r"[.;\n]", m.group(1))[0]   # stop at the sentence end, not the next clause
         for part in re.split(r",| and ", raw):
             p = part.strip(" .,:;")[:40]
-            if p and p.lower() not in {x.lower() for x in out}:
+            if p and _plausible_place(p) and p.lower() not in {x.lower() for x in out}:
                 out.append(p)
     return out[:8]
 

@@ -55,6 +55,59 @@ _WHY = {
 
 _YEAR_RE = re.compile(r"\b(20[12]\d)\b")
 
+#: Generic company-name words that don't identify a specific company — so a name's
+#: *significant* tokens are what we check a source actually mentions. Without this, a page
+#: about any "… Labs" / "… Group" would look on-topic.
+_GENERIC_NAME_WORDS = {
+    "the", "and", "of", "for", "a", "an",
+    "inc", "incorporated", "llc", "llp", "ltd", "limited", "corp", "corporation",
+    "co", "company", "companies", "group", "holdings", "holding", "labs", "lab",
+    "technologies", "technology", "tech", "solutions", "solution", "systems", "system",
+    "global", "international", "intl", "worldwide", "services", "service", "partners",
+    "ventures", "capital", "studio", "studios", "media", "digital", "works", "agency",
+    "consulting", "enterprises", "industries", "software", "online", "app", "apps",
+}
+
+
+def _significant_name_tokens(name: str) -> list[str]:
+    """The distinctive tokens of a company name (drop generic words like 'Labs'/'Inc'), so
+    source relevance is judged on what actually identifies the company. Keeps 4+ letter words
+    and all-caps acronyms (IBM); returns [] when a name has no checkable token (then we can't
+    gate on it and treat sources as on-topic)."""
+    toks: list[str] = []
+    for raw in re.split(r"[^A-Za-z0-9]+", name or ""):
+        if not raw:
+            continue
+        low = raw.lower()
+        if low in _GENERIC_NAME_WORDS:
+            continue
+        if len(raw) >= 4 or (raw.isupper() and len(raw) >= 2):
+            toks.append(low)
+    return toks
+
+
+def _grounded_sources(name: str, fetched: list[dict]) -> list[dict]:
+    """Keep only the fetched pages that actually reference the company — the full name, or
+    (for a multi-word name) all of its significant tokens. A web search for an obscure or
+    misspelled company often returns unrelated pages; extracting an HQ/overview/leaders from
+    those invents confident nonsense. When we can't identify the name (no checkable token),
+    every source is kept (we don't over-filter real research)."""
+    toks = _significant_name_tokens(name)
+    if not toks:
+        return list(fetched)
+    full = re.sub(r"\s+", " ", (name or "").strip().lower())
+    kept: list[dict] = []
+    for s in fetched:
+        text = str(s.get("text", "")).lower()
+        if not text:
+            continue
+        if full and full in text:
+            kept.append(s)
+            continue
+        if all(t in text for t in toks):  # every distinctive token appears somewhere
+            kept.append(s)
+    return kept
+
 
 def today_bucket() -> str:
     """The current day cache bucket (UTC), ``YYYY-MM-DD``."""
@@ -402,6 +455,14 @@ def build_profile(name: str, *, depth: str = "quick", settings=None, sources=Non
     network (tests / an extension that already fetched the pages)."""
     depth = depth if depth in _DEPTH_RANK else "quick"
     fetched, combined = _gather_sources(name, depth, settings, sources, search, fetch, limit)
+    # Relevance gate: drop pages that aren't actually about this company, so we never extract a
+    # confident HQ/overview/leaders from an unrelated page the search happened to return. If this
+    # removes everything, synthesis runs on nothing and yields an honest "not enough detail"
+    # profile — graceful, not junk.
+    grounded = _grounded_sources(name, fetched)
+    if len(grounded) != len(fetched):
+        fetched = grounded
+        combined = "\n\n".join(str(s.get("text", ""))[:6000] for s in fetched)
     profile: Optional[CompanyProfile] = None
     if llm is not None and fetched:
         profile = _llm_profile(name, depth, combined, fetched, llm)

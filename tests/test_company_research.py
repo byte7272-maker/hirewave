@@ -197,3 +197,49 @@ def test_general_overview_does_not_double_the_article():
     # an industry phrase that already begins with an article keeps a single one
     line = general_overview(CompanyProfile(name="Stark", industry="a defense contractor"))
     assert line == "Stark is a defense contractor." and "is a a " not in line
+
+
+# --- robustness: off-topic sources must not yield a confident, wrong profile -------
+_OFFTOPIC_SRC = [
+    {"url": "https://danjoel.example/portfolio",
+     "title": "Dan's portfolio",
+     # A personal portfolio/landing page the search wrongly returned for an obscure company.
+     # It never mentions the company, but is full of label rows an extractor would mangle.
+     "text": ("Danie S Joel. STUDIO STATUS OPEN FOR WORK. HQ Remote-first. Open roles 7. "
+              "Response time a few hours. Featured product Released SmoothTube, a calmer way "
+              "to watch. One of the largest tenants in the building.")},
+]
+
+
+def test_offtopic_sources_degrade_gracefully_instead_of_inventing():
+    # None of the pages mention "Northwind", so the relevance gate drops them all and the
+    # profile is honest rather than a garbled HQ/overview/rank scraped from an unrelated page.
+    p = build_profile("Northwind Labs", sources=_OFFTOPIC_SRC)
+    assert "not enough public detail" in p.overview.lower()
+    assert p.hq == "" and p.snapshot == {} and p.industry == "" and p.founded == ""
+    # The garbage never leaks through.
+    assert "SmoothTube" not in p.overview and "largest tenants" not in str(p.snapshot)
+
+
+def test_name_grounding_keeps_the_on_topic_source():
+    # One real page about the company + one unrelated page: only the on-topic one feeds the
+    # synthesis, so the HQ comes from the right source and the junk page is ignored.
+    src = [
+        {"url": "https://news.example/northwind",
+         "title": "News",
+         "text": ("Northwind Labs is a biotech company founded in 2015. Northwind Labs is "
+                  "based in Boulder, Colorado. Northwind Labs is hiring researchers.")},
+        *_OFFTOPIC_SRC,
+    ]
+    p = build_profile("Northwind Labs", sources=src)
+    assert p.hq == "Boulder, Colorado" and p.founded == "2015"
+    assert "SmoothTube" not in (p.overview + str(p.snapshot))
+
+
+def test_plausible_place_rejects_a_label_run():
+    from jobsearch.engines.assistant.web_research import _headquarters
+
+    # A stat-row run captured after an "HQ" cue is not a place: digits + label words.
+    assert _headquarters("Acme HQ Remote-first Open roles 7 Response time here") == ""
+    # A real place still comes through.
+    assert _headquarters("Acme is based in Austin, Texas and grew fast.") == "Austin, Texas"
