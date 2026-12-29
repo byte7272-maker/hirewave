@@ -148,6 +148,105 @@ def list_campaigns(user: CurrentUser, state: StateDep) -> list[CampaignOut]:
     return [_out(state, c) for c in state.campaigns.list(user.id)]
 
 
+@router.get("/scope-options")
+def scope_options(user: CurrentUser, state: StateDep) -> dict:
+    """Dropdown options AND suggested defaults for the campaign-scope form.
+
+    Every targeting field (role, location, category, remote, min-fit) should be a pre-populated
+    dropdown, not free text — the options here are grounded in the user's own matches + saved
+    preferences. The form also arrives **pre-filled**: `suggested` carries sensible selections
+    drawn from what we know about them and their past choices (their most recent campaign wins,
+    then their saved preferences, then the most common values across their matches). The user
+    edits everything; nothing is invented beyond what their data supports."""
+    from jobsearch.models.common import utcnow
+
+    profile = state.profiles.get(user.id)
+    prefs = profile.preferences if profile else None
+    jobs = state.jobs.all()
+
+    loc_freq: dict[str, int] = {}
+    cat_freq: dict[str, int] = {}
+    role_freq: dict[str, int] = {}
+    for j in jobs:
+        if j.location:
+            loc_freq[j.location] = loc_freq.get(j.location, 0) + 1
+        if j.category:
+            cat_freq[j.category] = cat_freq.get(j.category, 0) + 1
+        t = (j.title or "").strip()
+        if t:
+            role_freq[t] = role_freq.get(t, 0) + 1
+
+    def _opts(freq: dict, extra: list, cap: int = 60) -> list[dict]:
+        merged = dict(freq)
+        for v in extra or []:                      # a saved preference always appears as an option
+            v = (v or "").strip()
+            if v:
+                merged.setdefault(v, 0)
+        ordered = sorted(merged.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:cap]
+        return [{"value": k, "count": c} for k, c in ordered]
+
+    top = lambda d, n: [k for k, _ in sorted(d.items(), key=lambda kv: -kv[1])[:n]]  # noqa: E731
+    pref_roles = list(prefs.target_roles) if prefs else []
+    pref_locs = list(prefs.target_locations) if prefs else []
+    pref_cats = list(prefs.job_categories) if prefs else []
+
+    options = {
+        "locations": _opts(loc_freq, pref_locs),
+        "categories": _opts(cat_freq, pref_cats),
+        "roles": _opts(role_freq, pref_roles),
+        "remote": [
+            {"value": None, "label": "Any"},
+            {"value": True, "label": "Remote only"},
+            {"value": False, "label": "On-site or hybrid"},
+        ],
+    }
+
+    # Suggested selections — their most recent campaign scope (their own prior choices) wins.
+    prior = None
+    camps = state.campaigns.list(user.id)
+    if camps:
+        prior = max(camps, key=lambda c: (c.updated_at or c.created_at)).scope
+    prior_set = bool(prior and (prior.title_keywords or prior.locations or prior.categories))
+    if prior_set:
+        sug_roles, sug_locs, sug_cats = (list(prior.title_keywords), list(prior.locations),
+                                         list(prior.categories))
+        sug_remote, sug_min_fit, source = prior.remote, (prior.min_fit or 70.0), "previous campaign"
+    else:
+        sug_roles = pref_roles or top(cat_freq, 2) or top(role_freq, 2)
+        sug_locs = pref_locs or top(loc_freq, 2)
+        sug_cats = pref_cats or top(cat_freq, 3)
+        sug_remote = prefs.remote_ok if prefs else None
+        sug_min_fit = 70.0
+        source = "preferences" if (pref_roles or pref_locs or pref_cats) else "your matches"
+
+    # Suggested name + goal text, composed only from the picks above.
+    role_label = sug_roles[0] if sug_roles else (sug_cats[0] if sug_cats else "Job")
+    if sug_remote is True:
+        loc_phrase = " (remote)"
+    elif sug_locs:
+        loc_phrase = f" in {', '.join(sug_locs[:2])}"
+    else:
+        loc_phrase = ""
+    goal_roles = ", ".join(sug_roles[:2]) if sug_roles else "strong-fit"
+
+    return {
+        "options": options,
+        "suggested": {
+            "name": f"{role_label} applications · {utcnow().strftime('%b %Y')}",
+            "goal": f"Apply to strong-fit {goal_roles} roles{loc_phrase}.",
+            "scope": {
+                "title_keywords": sug_roles, "locations": sug_locs, "categories": sug_cats,
+                "remote": sug_remote, "min_fit": sug_min_fit,
+            },
+            "auto_apply": False, "mode": "assisted",
+            "max_submits": 25, "daily_cap": 10, "require_verified": True,
+        },
+        "basis": {"source": source, "matches": len(jobs),
+                  "from_preferences": bool(pref_roles or pref_locs or pref_cats),
+                  "from_previous_campaign": prior_set},
+    }
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_campaign(body: CreateCampaignRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
     scope = CampaignScope(**body.scope.model_dump()) if body.scope else CampaignScope()

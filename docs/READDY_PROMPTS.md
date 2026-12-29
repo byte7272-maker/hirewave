@@ -11864,3 +11864,111 @@ exist in the left nav — but in practice it's invisible:
 
 *(Frontend only — `/dashboard/campaigns` and the `start_playbook`/`campaign` action already exist and work.
 This is purely about making the door visible, per P397-C item 1, which didn't land.)*
+
+---
+
+## P401 — Campaign scope: pre-populated, pre-filled dropdowns (no more free-text guessing)
+
+**Why:** The campaign scope form (role, location, category, remote, min-fit) is free-text today, so users
+have to guess what to type and often type something that matches nothing. Every one of these should be a
+**dropdown pre-populated from the user's own data**, and the form should arrive **pre-filled** with sensible
+selections based on what we already know about them and their past choices. A new backend endpoint supplies
+both the options and the suggested defaults — the frontend just renders and binds them.
+
+**Endpoint:** `GET /api/v1/campaigns/scope-options` (JWT) →
+
+```jsonc
+{
+  "options": {
+    "locations":  [ { "value": "Remote", "count": 12 }, { "value": "Austin, TX", "count": 4 }, … ],
+    "categories": [ { "value": "Engineering", "count": 9 }, … ],
+    "roles":      [ { "value": "Senior Python Engineer", "count": 3 }, … ],
+    "remote":     [ { "value": null, "label": "Any" },
+                    { "value": true, "label": "Remote only" },
+                    { "value": false, "label": "On-site or hybrid" } ]
+  },
+  "suggested": {                       // pre-select these when the form opens
+    "name": "Staff Engineer applications · Dec 2026",
+    "goal": "Apply to strong-fit Staff Engineer roles in Austin, TX.",
+    "scope": { "title_keywords": ["Staff Engineer"], "locations": ["Austin, TX"],
+               "categories": ["Engineering"], "remote": true, "min_fit": 70 },
+    "auto_apply": false, "mode": "assisted",
+    "max_submits": 25, "daily_cap": 10, "require_verified": true
+  },
+  "basis": { "source": "preferences" | "previous campaign" | "your matches",
+             "matches": 20, "from_preferences": true, "from_previous_campaign": false }
+}
+```
+
+- The `options` lists are **deduped, ranked by frequency (most common first), and carry a `count`** — show
+  the count as a subtle hint ("Remote · 12 matches"). A value from the user's saved preferences always
+  appears even if no current match carries it.
+- `roles` ↔ the scope field `title_keywords`; `categories` ↔ `categories`; `locations` ↔ `locations`.
+
+**UI:**
+1. **Turn each free-text field into a dropdown** bound to its `options` list. Role, Location, and Category
+   should be **multi-select combobox** (searchable, chip-style — these scope fields are lists). Remote is a
+   3-way select from `options.remote`. Min-fit stays a slider/number (default from `suggested.scope.min_fit`).
+2. **Allow a typed custom value** as a fallback (freeSolo): a user can still add something not in the list,
+   but the dropdown is the default and what they see first. Don't force them to type.
+3. **Pre-fill the whole form from `suggested`** when it opens — name, goal, and every scope field selected —
+   with a small, honest caption of where it came from, e.g. *"Prefilled from your preferences — edit anything"*
+   (use `basis.source`: "your saved preferences" / "your last campaign" / "your matches"). This is the
+   "suggest text based on what's known of the user and their choices" the product needs.
+4. Keep a **"Clear"/"Start blank"** affordance so a user can wipe the suggestions and build from scratch.
+5. The assistant-driven create path (`create_campaign`) should use the SAME suggested defaults, so a campaign
+   started by voice lands pre-scoped too.
+
+**Acceptance:**
+- Opening the new-campaign form shows Role/Location/Category as dropdowns populated from the user's matches
+  (with counts), not empty text boxes, and the fields are already filled with a sensible suggestion.
+- A user with saved preferences sees those reflected in the prefilled scope; a returning user sees their
+  **last campaign's** scope prefilled; the caption names the source.
+- A user can still type a custom role/location if they want; selecting from the dropdown is the default path.
+
+*(Backend: `GET /api/v1/campaigns/scope-options` — options grounded in the user's matches + preferences,
+suggestions drawn from their most recent campaign → preferences → match frequency.)*
+
+---
+
+## P402 — "Secure your Job Search": make fraud protection a visible promise, anchored to a real statistic
+
+**Why:** Protecting job seekers from fake postings and recruiter scams is a core differentiator — the app
+already has **Jobully Protect** (fraud/legitimacy verdicts on job cards, public labor records). But the
+*security* value isn't stated plainly anywhere, and seekers don't know how real the threat is. Give the
+product a clear, repeated promise — **"Secure your Job Search" / "Protect against fake job postings"** —
+and anchor it with a real, cited statistic so it lands.
+
+**The statistic (real, FTC — use verbatim-ish with attribution, link to the source):**
+- Headline: **"Job seekers reported losing more than $220 million to job scams in just the first half of
+  2024."** — U.S. Federal Trade Commission (FTC) Data Spotlight, Dec 2024.
+- Supporting context you can rotate in (all FTC): reported job-scam losses **grew from $90M in 2020 to a
+  record high in 2024**; reports of gamified "task" scams **jumped from ~5,000 in all of 2023 to ~20,000 in
+  the first half of 2024 alone**.
+- Always attribute to the **FTC** and link the source. Don't round up, invent a bigger number, or drop the
+  "first half of 2024" qualifier — the honesty is the point.
+  Source: https://www.ftc.gov/news-events/data-visualizations/data-spotlight/2024/12/paying-get-paid-gamified-job-scams-drive-record-losses
+
+**Where it shows (surface the promise, don't bury it):**
+1. **A "Secure your Job Search" banner/card on the dashboard** (and/or the matches view): a short line —
+   *"Fake job postings and recruiter scams are surging — job seekers reported losing $220M+ to job scams in
+   the first half of 2024 (FTC). Every match you see here is screened by Jobully Protect."* — with a
+   **"How we protect you"** button → the existing Protect surface (`/dashboard/authority`).
+2. **Tie it to what's already there:** on each match card, the existing Protect/legitimacy badge gets a
+   one-line tooltip framing it as fraud protection ("Screened for scam signals — verified legitimate"). No
+   new verdict logic; just name the benefit.
+3. **A small "Protect" explainer section** (on `/dashboard/authority` or a "Security" tab) that states the
+   promise plainly: what a fake posting looks like, the red flags (upfront fees, pay-to-start "task" jobs,
+   off-platform payment, data-harvesting "applications"), and how Jobully screens every match — led by the
+   FTC statistic.
+4. Keep the tone reassuring, not fear-mongering: the stat establishes the stakes; the message is "we've got
+   you," pointing at the protection the app already provides.
+
+**Acceptance:**
+- The dashboard shows a clear, non-alarmist **"Secure your Job Search"** message with the FTC $220M statistic
+  (attributed + linked) and a button into the existing Protect surface.
+- The statistic is presented accurately: FTC-attributed, "first half of 2024", not inflated.
+- The message connects to Jobully Protect (fraud verdicts already on cards), not a new standalone feature.
+
+*(Frontend/content — leverages the existing Jobully Protect feature (`/dashboard/authority`, legitimacy
+verdicts on job cards). No backend change; the statistic is static, sourced content.)*

@@ -243,6 +243,50 @@ def test_api_requires_auth():
     assert c.get("/api/v1/campaigns").status_code == 401
 
 
+def test_scope_options_lists_grounded_dropdowns_and_suggests_from_preferences():
+    state, c = _client()
+    h = _auth(c, email="opt@x.com")
+    uid = state.users.find(email="opt@x.com")[0].id
+    # Give the user saved preferences + a spread of matches to populate the dropdowns.
+    p = UserProfile(user_id=uid)
+    p.preferences.target_roles = ["Staff Engineer"]
+    p.preferences.target_locations = ["Austin, TX"]
+    p.preferences.job_categories = ["Engineering"]
+    p.preferences.remote_ok = True
+    state.profiles.add(p)
+    _job(state, "j1", "Senior Python Engineer", location="Remote", category="Engineering")
+    _job(state, "j2", "Backend Engineer", location="Remote", category="Engineering")
+    _job(state, "j3", "Data Analyst", location="New York, NY", category="Data")
+
+    b = c.get("/api/v1/campaigns/scope-options", headers=h).json()
+    # Dropdown options are grounded in real matches, ranked by frequency, with counts.
+    locs = {o["value"]: o["count"] for o in b["options"]["locations"]}
+    assert locs.get("Remote") == 2 and "New York, NY" in locs
+    assert "Austin, TX" in locs            # a saved preference always appears as an option
+    cats = {o["value"] for o in b["options"]["categories"]}
+    assert {"Engineering", "Data"} <= cats
+    assert any(o["value"] == "Senior Python Engineer" for o in b["options"]["roles"])
+    # The form arrives pre-filled from what we know about the user.
+    sug = b["suggested"]
+    assert sug["scope"]["title_keywords"] == ["Staff Engineer"]       # preference-sourced
+    assert sug["scope"]["locations"] == ["Austin, TX"]
+    assert sug["scope"]["remote"] is True
+    assert sug["name"] and sug["goal"]
+    assert b["basis"]["source"] == "preferences"
+
+
+def test_scope_options_suggests_from_the_most_recent_campaign():
+    state, c = _client()
+    h = _auth(c, email="prev@x.com")
+    uid = state.users.find(email="prev@x.com")[0].id
+    state.profiles.add(UserProfile(user_id=uid))
+    _camp(state, uid=uid, min_fit=80, title_keywords=["director"], locations=["Remote"])
+    b = c.get("/api/v1/campaigns/scope-options", headers=h).json()
+    assert b["basis"]["from_previous_campaign"] is True
+    assert b["suggested"]["scope"]["title_keywords"] == ["director"]
+    assert b["suggested"]["scope"]["min_fit"] == 80
+
+
 # ---- NLU: the assistant understands campaign asks -------------------------
 def test_campaign_intents_are_understood():
     from jobsearch.engines.assistant.intent import interpret
