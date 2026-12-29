@@ -12119,3 +12119,46 @@ steps, grounded dropdown options, and prefilled values — in one call.
 *(Backend: `GET /api/v1/campaigns/wizard` — step plan + grounded options + prefilled values in one call,
 reusing the `/scope-options` grounding. Pairs with `POST /campaigns` to create and `/{id}/walkthrough` to
 narrate.)*
+
+---
+
+## P405 — Assistant control: a single tap NARRATES, press-and-hold LISTENS ("Waiting for you")
+
+**Why:** The assistant orb's interaction is backwards for how people expect it to work. Today a single tap
+opens a text box (and the control's label is *"Tap to open the assistant… Hold the icon to talk"*). What it
+should do: **one tap = the assistant starts talking (narrating)**, and **press-and-hold = it listens to
+you**, showing **"Waiting for you…"** only while held. Right now narration doesn't kick off on a tap, and the
+listening/"Waiting for you" state shows at the wrong time. Fix the gesture model so the orb is a push-to-talk
+with tap-to-hear.
+
+**The gesture model (this is the whole change):**
+1. **Single tap → the assistant NARRATES immediately.** On one click/tap it starts speaking the current
+   contextual line and enters the **Speaking** state. No silent text box first. What it speaks, in priority:
+   - If a **walkthrough/wizard is active** (P403/P404): speak the **current step's `say`** and show that step's
+     card; each subsequent tap advances to and speaks the next step.
+   - Else speak the **landing line** from `GET /assistant/session-scan` (its `speak`) on first arrival, or
+     the **`GET /assistant/next-step`** `reply` after that ("here's your next move").
+   - A tap while it's already speaking **stops/skips** (toggle), it doesn't open typing.
+2. **Press-and-hold → the assistant LISTENS.** While the control is held down it enters the **Listening**
+   state and shows **"Waiting for you…"** with the mic active (capturing speech). **"Waiting for you" must
+   only appear while held** — never on a plain tap, never at idle. On release, it submits the captured
+   speech (through the same interpret/dispatch path as typed input) and responds.
+3. **Typing stays available but secondary** — a small keyboard affordance on/next to the orb opens the text
+   box for people who'd rather type. A single tap on the orb itself is narration, not the text box.
+
+**States + labels (make the three states unmistakable):**
+- **Idle:** label *"Tap to hear · hold to talk"*. (Not "Waiting for you".)
+- **Speaking:** label *"Speaking…"* with a stop/skip affordance; tap stops.
+- **Listening (held only):** label **"Waiting for you…"**, mic/live indicator; releasing sends.
+
+**Acceptance:**
+- A single tap on the assistant makes it start talking right away (the current walkthrough step, next-step,
+  or landing line) — it does not just pop a text box, and it does not show "Waiting for you".
+- Holding the assistant shows **"Waiting for you…"** and captures speech; releasing submits it. "Waiting for
+  you" appears **only** during a hold.
+- Tapping again while it's speaking stops/advances; a keyboard affordance still lets the user type.
+- During a campaign walkthrough, repeated taps advance through the steps, each spoken aloud.
+
+*(Frontend only — interaction/gesture + state-label change on the existing assistant control. Narration
+content comes from the already-live `/assistant/session-scan`, `/assistant/next-step`, and
+`/campaigns/{id}/walkthrough` (P403); voice input uses the existing interpret/dispatch path.)*
