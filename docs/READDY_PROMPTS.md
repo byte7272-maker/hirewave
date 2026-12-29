@@ -12162,3 +12162,51 @@ with tap-to-hear.
 *(Frontend only — interaction/gesture + state-label change on the existing assistant control. Narration
 content comes from the already-live `/assistant/session-scan`, `/assistant/next-step`, and
 `/campaigns/{id}/walkthrough` (P403); voice input uses the existing interpret/dispatch path.)*
+
+---
+
+## P406 — BUG: narration is silent on the campaign page (autoplay blocked; a single tap opens the panel instead of playing)
+
+**Why / diagnosis (from the live app):** The narration *pipeline works* — `POST /api/v1/narration/speak`
+returns audio (cloud "shimmer" voice), and it's played through a blob `<audio>` element. When narration is
+triggered by a **user gesture** (clicking "Walk me through this"), the audio plays perfectly (`play()`
+resolves, `audio.readyState === 4`, it advances through the steps aloud). The problem is two frontend bugs
+that make it silent exactly when the user expects sound:
+
+1. **Auto-read on page load is blocked by the browser's autoplay policy.** On arrival the walkthrough fetches
+   TTS and calls `audio.play()` **before any user interaction** (`navigator.userActivation.hasBeenActive ===
+   false`). Chrome/Edge reject that `play()` with `NotAllowedError`, so the audio stays `paused` at
+   `readyState 0` — **no sound** — while the orb still shows **"Speaking…"**, hiding the failure. (Observed:
+   4 successful `/narration/speak` calls on load, but the `<audio>` element paused, `currentTime 0`.)
+2. **A single tap on the assistant orb opens the type panel — it does NOT start narration** (nor does it use
+   that tap's gesture to unlock/replay the pending audio). So the user's natural "click once to make it talk"
+   never plays anything. Narration only fires from the dedicated walkthrough controls.
+
+**Fix:**
+1. **Never autoplay narration without a gesture; unlock on the first interaction.** On page load, if narration
+   would auto-read but there's been no user gesture yet, **don't call `play()` blindly** — instead queue the
+   line and show a clear, tappable **"🔊 Tap to hear"** affordance (or use the orb's idle state for it). On the
+   **first user gesture anywhere** (a tap on the orb, "Walk me through this", etc.), **unlock audio and play
+   the queued narration**. Treat a rejected `play()` promise as "blocked → show Tap-to-hear", never as "done".
+2. **Make a single orb tap start/resume narration (per P405) AND satisfy the audio unlock.** The same tap that
+   begins narrating must be the gesture that lets `audio.play()` succeed — don't spend the user's first tap on
+   merely opening the type panel. (Keep a separate, small keyboard affordance for typing.)
+3. **Sync the visual state to real playback.** Drive "Speaking…" off the actual `<audio>` state
+   (`playing`/`timeupdate`/`ended`), not a UI flag set optimistically. If `play()` is blocked or rejects, show
+   **"Tap to hear"**, not "Speaking…". When it genuinely plays, show "Speaking…"; when it ends, return to idle.
+4. **Make sure `hw_audio_unlocked` reflects reality per page load.** The flag is currently `"1"` yet playback
+   is still blocked on arrival — don't skip the gesture-unlock because a stored flag says audio was unlocked in
+   a past session; the browser requires a fresh gesture per document.
+
+**Acceptance:**
+- Landing on the campaign page does not silently show "Speaking…" with no sound. If audio can't autoplay, the
+  user sees a clear "Tap to hear" cue.
+- One tap on the assistant (or on "Tap to hear") both unlocks audio and starts the narration playing aloud —
+  the first tap is never "wasted" on opening the type box.
+- The "Speaking…" indicator only shows while audio is actually playing; a blocked/failed play shows "Tap to
+  hear" instead.
+- Triggering the walkthrough plays each step's audio (this already works once a gesture has occurred — the fix
+  is making the *first* one reliable).
+
+*(Frontend only — autoplay/gesture handling + state-sync on the narration/assistant control. The backend
+`/api/v1/narration/speak` (+ `/voices`, `/prefs`) and the audio content are fine; nothing to change there.)*
