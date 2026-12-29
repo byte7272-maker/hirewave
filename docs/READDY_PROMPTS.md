@@ -11815,3 +11815,52 @@ state cleanly:** if `snapshot` is empty and the overview is the "not enough deta
 *(Backend unchanged for Discover — `GET /assistant/discover` already live and returning nudges. The
 self-silencing signals were also hardened: `tailored_count` now reads saved `tailored` résumé versions
 and company research is logged, so the tailor/research cards correctly stop appearing once used.)*
+
+---
+
+## P400 — Make Campaigns a first-class, obvious destination (it exists in the nav but is effectively hidden)
+
+**Why:** Campaigns is one of the app's headline features, but a user can't find it. Walking the live app:
+the assistant *can* route to `/dashboard/campaigns` on "Start a campaign", and a **Campaigns** link *does*
+exist in the left nav — but in practice it's invisible:
+
+1. **The left sidebar is a collapsed, unlabeled icon rail by default.** Labels only appear when you hover
+   the rail to expand it. Nothing on screen tells a user which icon is which, so Campaigns (and most
+   features) are unfindable at a glance.
+2. **It's buried and below the fold.** There are **11 nav items** in a rail that **scrolls**. Campaigns is
+   the 10th, inside an **"APPLY — WITH APPROVAL"** group alongside Applications, Auto-apply and Automation —
+   so when collapsed it's literally scrolled off-screen, and even expanded it's the 4th item of a cluster of
+   similar-sounding "automation" entries.
+3. **The dashboard home has no campaign entry point at all.** The landing page (daily briefing, "Review
+   your matches", "Jump back in", document library) never mentions campaigns. Where users actually spend
+   their time, the feature doesn't exist.
+4. The nav label's subtitle is **"Focused push"** — vague; it doesn't read as "run an apply campaign".
+
+**Fix — make Campaigns impossible to miss:**
+
+1. **Put a Campaigns entry point on the dashboard home.** Add a visible, labelled **Campaigns** card/tile in
+   the landing area (near "Review your matches"), with a one-line description ("Queue a batch of matches and
+   apply on your terms") and a primary button: **Manage campaigns** if any exist, else **Start a campaign**
+   → the same `start_playbook`/`campaign` action the assistant uses. This is the highest-impact change —
+   the dashboard is where users land. (It also complements the P399 Discover "Run a campaign" nudge; both
+   can coexist — the nudge is state-driven and self-silencing, the tile is always there.)
+2. **Give the sidebar persistent text labels, not hover-only.** Either default the rail to the **expanded
+   (labelled) state** with a pin to collapse, or always show labels beside icons. An icon-only rail with no
+   tooltips makes every feature undiscoverable, not just Campaigns. At minimum, show a tooltip on hover for
+   each collapsed icon.
+3. **Promote Campaigns in the nav order / grouping.** It's a top feature — it shouldn't be 10th and below
+   the fold. Lift it out of the "APPLY — WITH APPROVAL" automation cluster into a prominent position (e.g.
+   its own top-level item high in the list, or the first item of that group), and ensure it's within the
+   visible area without scrolling at common viewport heights.
+4. **Clarify the label.** Keep the name **Campaigns**; change the subtitle from "Focused push" to something
+   concrete like **"Batch apply, your call"** or **"Run an apply campaign"**.
+
+**Acceptance:**
+- From a fresh load of `/dashboard`, a user can see and click a **Campaigns** entry **without hovering the
+  sidebar or scrolling** — both on the dashboard home (a tile/card) and as a clearly-labelled nav item.
+- The nav shows text labels (or at least tooltips) so every destination is identifiable at a glance.
+- Clicking the dashboard Campaigns tile opens `/dashboard/campaigns` (Manage if campaigns exist, else the
+  "start a campaign" flow).
+
+*(Frontend only — `/dashboard/campaigns` and the `start_playbook`/`campaign` action already exist and work.
+This is purely about making the door visible, per P397-C item 1, which didn't land.)*
