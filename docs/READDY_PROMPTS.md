@@ -11972,3 +11972,150 @@ and anchor it with a real, cited statistic so it lands.
 
 *(Frontend/content — leverages the existing Jobully Protect feature (`/dashboard/authority`, legitimacy
 verdicts on job cards). No backend change; the statistic is static, sourced content.)*
+
+---
+
+## P403 — The assistant walks you through a campaign (especially right after you start one)
+
+**Why:** Starting a campaign drops the user onto a dense screen — scope, suggested matches, a worklist,
+tailoring flags, an auto-apply toggle — with no explanation of what any of it is or what to do first. It's
+confusing. The assistant should **walk through it, one plain step at a time**, tied to this campaign's real
+numbers, so the user quickly makes sense of it and knows how to begin. The backend now serves that walk as
+an ordered, state-aware script; the frontend narrates it and highlights each part as it goes.
+
+**Endpoint:** `GET /api/v1/campaigns/{id}/walkthrough` (JWT) →
+
+```jsonc
+{
+  "campaign_id": "cmp_…",
+  "count": 5,
+  "current": 1,                       // 0-based: first step that still needs the user — START HERE
+  "headline": "Let's walk through Director push — it's simpler than it looks.",
+  "summary": "0 queued · 5 to review · auto-apply off",
+  "steps": [
+    { "number": 1, "key": "scope",       "title": "What it's looking for",
+      "body": "The roles, places and fit level this campaign watches for.",
+      "say": "First, your targets. This campaign watches for Director roles that are remote at 70%+ fit…",
+      "action": { "intent": "navigate", "slots": { "section": "campaigns", "panel": "scope" } },
+      "cta": "Adjust targets", "done": true },
+    { "number": 2, "key": "suggestions", "title": "Pick your matches",
+      "say": "I found 5 matches that fit. Have a look and add them to your apply list…",
+      "action": { "intent": "navigate", "slots": { "section": "campaigns", "panel": "suggestions" } },
+      "cta": "Review 5 matches", "done": false },
+    // → may include a "tailor" step (only when some queued jobs would gain from a tune-up),
+    //   then "automation" (auto-apply, explained + gated), then "track" (what happens next).
+  ]
+}
+```
+
+Step `key`s: `scope` → (`suggestions` | `worklist`) → `tailor` (conditional) → `automation` → `track`. Each
+step carries a one-sentence **`say`** (the assistant speaks it), a **`body`** (what the part is), the single
+**`action`** + **`cta`** for that step, and **`done`** (already satisfied). The copy is non-technical and
+always reassures on automation ("nothing is ever submitted without you").
+
+**UI — make it a guided walk, not a wall of text:**
+1. **Auto-launch it when a campaign is started.** Right after `create_campaign` / "Start a campaign" lands on
+   `/dashboard/campaigns`, fetch the walkthrough and have the assistant **speak step `current` first**, with
+   the step card shown and its `cta` button live. Don't dump all steps at once.
+2. **Highlight the part being described.** As each step plays, scroll to / outline the matching section of the
+   campaign screen (map `key` → the scope panel, the suggestions list, the worklist, the automation toggle).
+   This is the same pattern as other walkthroughs — speak the `say`, highlight, advance.
+3. **One step at a time, with Back / Next / "Got it".** The primary button runs the step's `action` (same
+   dispatch as interpreted intents); a secondary advances without acting. Start at `current` so a returning
+   user resumes at the first thing that still needs them, not the intro.
+4. **A persistent "Walk me through this" button** on the campaign screen re-runs the walkthrough any time
+   (also wire the phrases "walk me through this campaign" / "explain this" / "how does this work" to it).
+5. **Simplify the default screen underneath.** Lead with the ONE next action (from `current`), collapse the
+   advanced bits (caps, modes, version plan) behind "Advanced", and show the plain `summary` line up top so
+   the state is legible at a glance even without the walk.
+
+**Acceptance:**
+- Immediately after starting a campaign, the assistant speaks a short, plain first step tied to the real
+  numbers ("I found 5 matches that fit — add the ones you want"), highlighting the right part of the screen,
+  with a working button — not a silent dense page.
+- Stepping forward walks scope → matches → (tailor) → auto-apply → what-happens-next, each one sentence, each
+  pointing at the matching section; `current` resumes at the first unfinished step.
+- The automation step always makes clear nothing is submitted without the user's approval.
+- "Walk me through this campaign" re-runs it on demand.
+
+*(Backend: `GET /api/v1/campaigns/{id}/walkthrough` — ordered, state-aware steps built from the campaign's
+live scope + counts (suggested matches scanned live, worklist, tailor-recommended, auto-apply). Engine:
+`engines/assistant/campaign_walk.py`.)*
+
+---
+
+## P404 — New-campaign WIZARD: a guided, pre-filled, 4-step builder (easy mode)
+
+**Why:** Creating a campaign from a blank form is intimidating — too many fields, no idea what to put. Make
+it **an outright wizard**: a short, friendly stepper that asks a few questions, arrives **pre-filled** from
+what we know about the user, and ends in one "Launch" button. This is the create-side companion to the P403
+walkthrough (which narrates a campaign *after* it exists). The backend serves the whole wizard spec —
+steps, grounded dropdown options, and prefilled values — in one call.
+
+**Endpoint:** `GET /api/v1/campaigns/wizard` (JWT) →
+
+```jsonc
+{
+  "title": "Set up your campaign",
+  "intro": "Answer a few quick questions and I'll build it. Everything's pre-filled from your last campaign — just confirm or tweak.",
+  "count": 4,
+  "steps": [
+    { "number": 1, "key": "name",   "title": "Name your campaign",
+      "prompt": "Let's name it. I've suggested one — change it if you like.",
+      "fields": [ { "name": "name", "type": "text", "value": "Director applications · Dec 2026", "required": true },
+                  { "name": "goal", "type": "textarea", "value": "Apply to strong-fit Director roles in Remote." } ] },
+    { "number": 2, "key": "targets", "title": "What it looks for",
+      "prompt": "Which roles and where? Pick from your matches — I've pre-selected the likely ones.",
+      "fields": [ { "name": "title_keywords", "type": "multiselect", "options_key": "roles",      "value": ["Director"], "allow_custom": true },
+                  { "name": "locations",      "type": "multiselect", "options_key": "locations",  "value": ["Remote"],   "allow_custom": true },
+                  { "name": "categories",     "type": "multiselect", "options_key": "categories", "value": [],           "allow_custom": true },
+                  { "name": "remote",         "type": "select",      "options_key": "remote",     "value": true },
+                  { "name": "min_fit",        "type": "slider", "min": 50, "max": 95, "step": 5,   "value": 70 } ] },
+    { "number": 3, "key": "automation", "title": "How it runs",
+      "prompt": "Apply yourself, or have me queue each match for your one-tap approval?",
+      "note": "Nothing is ever submitted without you — auto-apply only queues jobs for your approval.",
+      "fields": [ { "name": "auto_apply", "type": "toggle", "value": false },
+                  { "name": "mode", "type": "select", "depends_on": "auto_apply", "options": [ … ], "value": "assisted" },
+                  { "name": "daily_cap",  "type": "number", "depends_on": "auto_apply", "value": 10 },
+                  { "name": "max_submits","type": "number", "depends_on": "auto_apply", "value": 25 },
+                  { "name": "require_verified", "type": "toggle", "value": true } ] },
+    { "number": 4, "key": "review", "title": "Review & launch",
+      "prompt": "Here's your campaign — launch it and I'll walk you through what's next.",
+      "summary_of": ["name","targets","automation"],
+      "primary": { "label": "Launch campaign", "action": "create" } }
+  ],
+  "options": { "roles": [...], "locations": [...], "categories": [...], "remote": [...] },  // same shape as /scope-options
+  "prefill": { "name": "...", "goal": "...", "scope": {...}, "auto_apply": false, "mode": "assisted", "max_submits": 25, "daily_cap": 10, "require_verified": true },
+  "basis":   { "source": "previous campaign" | "preferences" | "your matches", … },
+  "submit":  { "method": "POST", "path": "/api/v1/campaigns", "then_walkthrough": true, "body_shape": {…} }
+}
+```
+
+**UI — render it as a real wizard:**
+1. **Launch the wizard from every "Start a campaign" entry point** (the dashboard tile from P400, the Discover
+   nudge from P399, the empty-state button, and the assistant's `create_campaign` intent). Don't drop users
+   on a raw form — open this stepper.
+2. **One step per screen**, with a progress indicator ("Step 2 of 4"), Back / Next, and the step's `prompt`
+   shown (the assistant can also speak it). Fields come pre-filled from `value`; multiselects bind to
+   `options[options_key]` (with counts) and allow a typed custom value (`allow_custom`). `depends_on` fields
+   show only when their toggle is on. Show the `basis`/`intro` line so the user knows the prefill came from
+   their own data.
+3. **Step 3 (automation)** must display the `note` prominently — reassure that nothing is auto-submitted.
+4. **Step 4 (review)** shows a plain summary of the choices and a single **Launch campaign** button. On click,
+   assemble the body per `submit.body_shape`, `POST /api/v1/campaigns`, then — because `then_walkthrough` is
+   true — open the **P403 walkthrough** for the new campaign so the assistant immediately narrates what's next.
+5. Keep an **"advanced"/"skip"** path for power users (edit everything, or create with defaults), but the
+   wizard is the default create experience.
+
+**Acceptance:**
+- "Start a campaign" opens a 4-step wizard, not a blank form; fields are already filled from the user's data
+  and the intro says where the prefill came from.
+- Role/Location/Category are dropdowns from the user's matches (with counts) and also accept custom entries;
+  min-fit is a slider; remote is a 3-way select.
+- The automation step clearly states nothing is submitted without approval; auto-apply detail fields appear
+  only when it's toggled on.
+- Launching creates the campaign and immediately rolls into the P403 walkthrough.
+
+*(Backend: `GET /api/v1/campaigns/wizard` — step plan + grounded options + prefilled values in one call,
+reusing the `/scope-options` grounding. Pairs with `POST /campaigns` to create and `/{id}/walkthrough` to
+narrate.)*

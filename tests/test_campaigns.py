@@ -275,6 +275,85 @@ def test_scope_options_lists_grounded_dropdowns_and_suggests_from_preferences():
     assert b["basis"]["source"] == "preferences"
 
 
+def test_campaign_wizard_is_prefilled_and_offers_grounded_options():
+    state, c = _client()
+    h = _auth(c, email="wiz@x.com")
+    uid = state.users.find(email="wiz@x.com")[0].id
+    p = UserProfile(user_id=uid)
+    p.preferences.target_roles = ["Director"]
+    p.preferences.target_locations = ["Remote"]
+    state.profiles.add(p)
+    _job(state, "j1", "Director of IT", location="Remote", category="Engineering")
+
+    b = c.get("/api/v1/campaigns/wizard", headers=h).json()
+    assert [s["key"] for s in b["steps"]] == ["name", "targets", "automation", "review"]
+    # Prefilled from what we know about the user.
+    assert b["prefill"]["scope"]["title_keywords"] == ["Director"]
+    name_field = b["steps"][0]["fields"][0]
+    assert name_field["name"] == "name" and name_field["value"]           # a suggested name
+    # Targets fields bind to the grounded option lists + carry prefilled values.
+    roles_field = next(f for f in b["steps"][1]["fields"] if f["name"] == "title_keywords")
+    assert roles_field["options_key"] == "roles" and roles_field["value"] == ["Director"]
+    assert any(o["value"] == "Director of IT" for o in b["options"]["roles"])
+    # Automation step reassures + is gated; review step creates.
+    assert "without you" in b["steps"][2]["note"]
+    assert b["steps"][3]["primary"]["action"] == "create"
+    assert b["submit"]["method"] == "POST" and b["submit"]["path"].endswith("/campaigns")
+    assert b["submit"]["then_walkthrough"] is True
+
+
+def test_campaign_walkthrough_engine_leads_to_the_first_thing_needing_the_user():
+    from jobsearch.engines.assistant.campaign_walk import CampaignWalkState, walk_campaign
+
+    # Fresh campaign: matches found, nothing added yet, auto-apply off → the walk should lead to
+    # "pick your matches" (the first step that needs the user), not the intro.
+    out = walk_campaign(CampaignWalkState(
+        name="Director push", roles=["Director"], locations=["Remote"], min_fit=70,
+        suggested=5, worklist=0, tailor_recommended=0, auto_apply=False))
+    keys = [s["key"] for s in out["steps"]]
+    assert keys == ["scope", "suggestions", "automation", "track"]  # no tailor step (0 to tailor)
+    assert out["steps"][out["current"]]["key"] == "suggestions"
+    assert "5 matches" in out["steps"][1]["say"] and out["steps"][1]["done"] is False
+    # Scope is spoken in plain language from the real targets.
+    assert "Director roles" in out["steps"][0]["say"] and "70%+ fit" in out["steps"][0]["say"]
+
+
+def test_campaign_walkthrough_adds_tailor_step_and_respects_done_state():
+    from jobsearch.engines.assistant.campaign_walk import CampaignWalkState, walk_campaign
+
+    out = walk_campaign(CampaignWalkState(
+        name="C", roles=["Engineer"], worklist=4, suggested=0,
+        tailor_recommended=2, auto_apply=True))
+    keys = [s["key"] for s in out["steps"]]
+    assert keys == ["scope", "worklist", "tailor", "automation", "track"]
+    # Worklist + automation are satisfied; tailoring is the one thing still open.
+    assert out["steps"][out["current"]]["key"] == "tailor"
+    assert dict(zip(keys, [s["done"] for s in out["steps"]]))["automation"] is True
+    assert "2 of these" in out["steps"][2]["say"]
+
+
+def test_campaign_walkthrough_endpoint_narrates_real_state():
+    state, c = _client()
+    h = _auth(c, email="walk@x.com")
+    uid = state.users.find(email="walk@x.com")[0].id
+    p = UserProfile(user_id=uid)
+    p.skills = ["python"]                 # non-empty context so matches can be scored
+    state.profiles.add(p)
+    for j in ("j1", "j2"):
+        _job(state, j, f"Senior Engineer {j}")
+    state.campaigns.matching = _Match({"j1": (90.0, ()), "j2": (85.0, ())})
+    cid = c.post("/api/v1/campaigns", headers=h,
+                 json={"name": "Eng push", "scope": {"min_fit": 50, "title_keywords": ["engineer"]}}).json()["id"]
+    b = c.get(f"/api/v1/campaigns/{cid}/walkthrough", headers=h).json()
+    assert b["campaign_id"] == cid and b["count"] >= 4
+    assert b["steps"][0]["key"] == "scope"
+    # Matches exist but none added yet → the walk points at adding them.
+    assert b["steps"][b["current"]]["key"] == "suggestions"
+    # Owner-scoped like the rest.
+    h2 = _auth(c, email="nope@x.com")
+    assert c.get(f"/api/v1/campaigns/{cid}/walkthrough", headers=h2).status_code == 404
+
+
 def test_scope_options_suggests_from_the_most_recent_campaign():
     state, c = _client()
     h = _auth(c, email="prev@x.com")

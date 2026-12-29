@@ -148,16 +148,9 @@ def list_campaigns(user: CurrentUser, state: StateDep) -> list[CampaignOut]:
     return [_out(state, c) for c in state.campaigns.list(user.id)]
 
 
-@router.get("/scope-options")
-def scope_options(user: CurrentUser, state: StateDep) -> dict:
-    """Dropdown options AND suggested defaults for the campaign-scope form.
-
-    Every targeting field (role, location, category, remote, min-fit) should be a pre-populated
-    dropdown, not free text — the options here are grounded in the user's own matches + saved
-    preferences. The form also arrives **pre-filled**: `suggested` carries sensible selections
-    drawn from what we know about them and their past choices (their most recent campaign wins,
-    then their saved preferences, then the most common values across their matches). The user
-    edits everything; nothing is invented beyond what their data supports."""
+def _scope_options_payload(user, state) -> dict:
+    """Dropdown options + suggested defaults for the campaign scope, grounded in the user's own
+    matches + saved preferences. Shared by `/scope-options` and the wizard."""
     from jobsearch.models.common import utcnow
 
     profile = state.profiles.get(user.id)
@@ -247,6 +240,116 @@ def scope_options(user: CurrentUser, state: StateDep) -> dict:
     }
 
 
+@router.get("/scope-options")
+def scope_options(user: CurrentUser, state: StateDep) -> dict:
+    """Dropdown options AND suggested defaults for the campaign-scope form.
+
+    Every targeting field (role, location, category, remote, min-fit) should be a pre-populated
+    dropdown, not free text — the options here are grounded in the user's own matches + saved
+    preferences. The form also arrives **pre-filled**: `suggested` carries sensible selections
+    drawn from what we know about them and their past choices. The user edits everything."""
+    return _scope_options_payload(user, state)
+
+
+@router.get("/wizard")
+def campaign_wizard(user: CurrentUser, state: StateDep) -> dict:
+    """A guided, pre-filled **new-campaign wizard** — the easy-mode way to create a campaign.
+
+    Returns an ordered step plan (name → targets → how-it-runs → review) plus the grounded
+    dropdown `options` and the `prefill` values (name, goal, scope, automation), so every field
+    arrives filled from what we know about the user and their past choices. The frontend renders
+    this as a stepper; the user confirms/edits and launches, and `submit` says how to create it.
+    Each step has a plain `prompt` the assistant can speak."""
+    payload = _scope_options_payload(user, state)
+    opts, sug, basis = payload["options"], payload["suggested"], payload["basis"]
+    source_phrase = {"previous campaign": "your last campaign",
+                     "preferences": "your saved preferences",
+                     "your matches": "your matches"}.get(basis["source"], "your data")
+
+    steps = [
+        {
+            "number": 1, "key": "name",
+            "title": "Name your campaign",
+            "prompt": "Let's name it. I've suggested one — change it if you like.",
+            "fields": [
+                {"name": "name", "label": "Campaign name", "type": "text",
+                 "value": sug["name"], "required": True},
+                {"name": "goal", "label": "Goal (optional)", "type": "textarea",
+                 "value": sug["goal"], "placeholder": "What are you going for?"},
+            ],
+        },
+        {
+            "number": 2, "key": "targets",
+            "title": "What it looks for",
+            "prompt": "Which roles and where? Pick from your matches — I've pre-selected the likely ones.",
+            "fields": [
+                {"name": "title_keywords", "label": "Roles / keywords", "type": "multiselect",
+                 "options_key": "roles", "value": sug["scope"]["title_keywords"], "allow_custom": True},
+                {"name": "locations", "label": "Locations", "type": "multiselect",
+                 "options_key": "locations", "value": sug["scope"]["locations"], "allow_custom": True},
+                {"name": "categories", "label": "Categories", "type": "multiselect",
+                 "options_key": "categories", "value": sug["scope"]["categories"], "allow_custom": True},
+                {"name": "remote", "label": "Remote", "type": "select",
+                 "options_key": "remote", "value": sug["scope"]["remote"]},
+                {"name": "min_fit", "label": "Minimum fit", "type": "slider",
+                 "min": 50, "max": 95, "step": 5, "value": sug["scope"]["min_fit"],
+                 "help": "Only surface matches at least this strong."},
+            ],
+        },
+        {
+            "number": 3, "key": "automation",
+            "title": "How it runs",
+            "prompt": "Apply yourself, or have me queue each match for your one-tap approval?",
+            "note": "Nothing is ever submitted without you — auto-apply only queues jobs for your approval.",
+            "fields": [
+                {"name": "auto_apply", "label": "Let the campaign queue applications for me",
+                 "type": "toggle", "value": sug["auto_apply"]},
+                {"name": "mode", "label": "When queuing", "type": "select", "depends_on": "auto_apply",
+                 "options": [{"value": "assisted", "label": "I approve each one (recommended)"},
+                             {"value": "auto", "label": "Queue automatically for my approval"}],
+                 "value": sug["mode"]},
+                {"name": "daily_cap", "label": "Max per day", "type": "number",
+                 "depends_on": "auto_apply", "value": sug["daily_cap"]},
+                {"name": "max_submits", "label": "Max in total", "type": "number",
+                 "depends_on": "auto_apply", "value": sug["max_submits"]},
+                {"name": "require_verified", "label": "Verified postings only", "type": "toggle",
+                 "value": sug["require_verified"]},
+            ],
+        },
+        {
+            "number": 4, "key": "review",
+            "title": "Review & launch",
+            "prompt": "Here's your campaign — launch it and I'll walk you through what's next.",
+            "summary_of": ["name", "targets", "automation"],
+            "primary": {"label": "Launch campaign", "action": "create"},
+        },
+    ]
+
+    return {
+        "title": "Set up your campaign",
+        "intro": (f"Answer a few quick questions and I'll build it. Everything's pre-filled from "
+                  f"{source_phrase} — just confirm or tweak."),
+        "count": len(steps),
+        "steps": steps,
+        "options": opts,
+        "prefill": sug,
+        "basis": basis,
+        # How to create it once the user confirms: POST the assembled body, then open the
+        # post-create walkthrough (GET /campaigns/{id}/walkthrough) to narrate what's next.
+        "submit": {
+            "method": "POST", "path": "/api/v1/campaigns",
+            "then_walkthrough": True,
+            "body_shape": {
+                "name": "<name>", "goal": "<goal>",
+                "scope": {"title_keywords": [], "locations": [], "categories": [],
+                          "remote": None, "min_fit": 70},
+                "auto_apply": False, "mode": "assisted",
+                "max_submits": 25, "daily_cap": 10, "require_verified": True,
+            },
+        },
+    }
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_campaign(body: CreateCampaignRequest, user: CurrentUser, state: StateDep) -> CampaignOut:
     scope = CampaignScope(**body.scope.model_dump()) if body.scope else CampaignScope()
@@ -261,6 +364,35 @@ def create_campaign(body: CreateCampaignRequest, user: CurrentUser, state: State
 @router.get("/{campaign_id}")
 def get_campaign(campaign_id: str, user: CurrentUser, state: StateDep) -> CampaignOut:
     return _out(state, _require(state, campaign_id, user))
+
+
+@router.get("/{campaign_id}/walkthrough")
+def campaign_walkthrough(campaign_id: str, user: CurrentUser, state: StateDep) -> dict:
+    """A plain-language, step-by-step walk of THIS campaign, for the assistant to narrate when a
+    campaign is started (or any time it's confusing). Each step speaks one sentence tied to the
+    campaign's real numbers, names what the part is, and offers the single next move; ``current``
+    points at the first step that still needs the user. The campaign screen is dense — this makes
+    quick sense of it and shows how to begin."""
+    from jobsearch.engines.assistant.campaign_walk import CampaignWalkState, walk_campaign
+
+    camp = _require(state, campaign_id, user)
+    v = state.campaigns.view(camp)
+    # v.suggested counts only matches already announced by a sweep; a freshly-started campaign has
+    # 0 there even when in-scope matches exist. Scan live (like the next-step nudge) so the walk
+    # reflects what's actually waiting, not a stale announced count.
+    suggested = v.suggested or len(state.campaigns.suggest(camp, limit=25))
+    st = CampaignWalkState(
+        name=camp.name, status=camp.status,
+        roles=list(camp.scope.title_keywords), locations=list(camp.scope.locations),
+        remote=camp.scope.remote, min_fit=camp.scope.min_fit,
+        categories=list(camp.scope.categories),
+        suggested=suggested, worklist=v.worklist, applied=v.applied,
+        pending_approval=v.pending_approval, tailor_recommended=v.tailor_recommended,
+        auto_apply=camp.auto_apply,
+    )
+    out = walk_campaign(st)
+    out["campaign_id"] = camp.id
+    return out
 
 
 @router.post("/{campaign_id}/status")
