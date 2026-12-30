@@ -1055,6 +1055,36 @@ class RephraseResult(BaseModel):
     flagged_metrics: list[FlaggedMetric] = Field(default_factory=list)
 
 
+class ComposeBulletsRequest(BaseModel):
+    """Ask the AI to draft new résumé bullet options from a plain-language request and/or
+    rough notes — e.g. "Add a bullet that shows my work at the forefront of AI implementation
+    at scale", or a few raw idea fragments to polish and expand."""
+
+    instruction: str = ""  # the plain-language ask ("add a bullet that…")
+    raw: str = ""          # rough bullet idea(s) to polish/expand (optional)
+    job_posting_id: str = ""  # optional: tailor the options toward this job
+    role: str = ""            # optional target role (when no job_posting_id)
+    count: int = 3            # how many candidate bullets to return (1-6)
+
+
+class CandidateBullet(BaseModel):
+    """One drafted bullet to pick from and edit before inserting."""
+
+    text: str
+    claims: list[str] = Field(default_factory=list)       # skills/accomplishments it asserts
+    rationale: str = ""                                   # why it's phrased this way
+    needs_attestation: bool = False                       # asserts something not yet evidenced
+    unverified_claims: list[str] = Field(default_factory=list)  # which claims to confirm are true
+
+
+class ComposeBulletsResponse(BaseModel):
+    """Candidate bullets to choose from, best first. Any number in an option that wasn't in the
+    user's input is flagged (confirm it's real, or keep the [placeholder])."""
+
+    candidates: list[CandidateBullet] = Field(default_factory=list)
+    flagged_metrics: list[FlaggedMetric] = Field(default_factory=list)
+
+
 class RecordViewRequest(BaseModel):
     """Record that the user opened an item, for the jump-back-in rail."""
 

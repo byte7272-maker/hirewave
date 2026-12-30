@@ -12210,3 +12210,72 @@ that make it silent exactly when the user expects sound:
 
 *(Frontend only — autoplay/gesture handling + state-sync on the narration/assistant control. The backend
 `/api/v1/narration/speak` (+ `/voices`, `/prefs`) and the audio content are fine; nothing to change there.)*
+
+---
+
+## P407 — Résumé editor: a visible "tell the AI what you want" box that drafts bullet options to pick & edit
+
+**Why:** In the résumé document editor there's no obvious, visible place to just *tell the AI what you want*
+and get usable results. Users should be able to type a plain request — e.g. *"Add a bullet that shows my
+skill at the forefront of AI implementation at scale, including new and innovative ways to get ROI on team
+productivity"* — or paste a few rough bullet ideas, and get back **several polished candidate bullets to pick
+from and edit** before inserting. A new backend endpoint does exactly this; the frontend needs to surface the
+box and show the options.
+
+**Endpoint:** `POST /api/v1/resumes/{resume_id}/compose-bullets` (JWT) — nothing is changed; it returns drafts.
+
+```jsonc
+// request
+{ "instruction": "Add a bullet that shows my skill at the forefront of AI implementation at scale, including innovative ways to get ROI on team productivity",
+  "raw": "",                 // OR paste rough bullet idea(s) to polish & expand (either/both)
+  "job_posting_id": "",      // optional: tailor the options toward a specific job
+  "role": "",                // optional target role when there's no job
+  "count": 3 }
+// response
+{
+  "candidates": [
+    { "text": "Led enterprise AI implementation at scale, pioneering [X] new automation workflows that lifted team productivity by [Y]%",
+      "claims": ["AI implementation at scale", "team productivity ROI"],
+      "rationale": "Foregrounds AI leadership with room for your real numbers",
+      "needs_attestation": true,                     // asserts something not yet in your résumé
+      "unverified_claims": ["AI implementation at scale", "team productivity ROI"] },
+    { "text": "…another option…", "needs_attestation": false, "unverified_claims": [] }
+  ],
+  "flagged_metrics": [ /* any number an option introduced that you didn't provide */ ]
+}
+```
+
+Honesty is built in: the AI **never invents a specific number/employer/tool** — it leaves a `[bracketed
+placeholder]` for you to fill — and sets `needs_attestation: true` (with `unverified_claims`) when an option
+claims something your résumé doesn't already show, so you confirm it's true before it goes in.
+
+**UI — make it obvious and easy:**
+1. **A visible prompt box in the editor** — a clearly-labelled input, e.g. a bar reading **"Ask AI to write or
+   improve a bullet…"** with a send button, docked in the résumé editor (and/or on bullet hover as a "+ Ask
+   AI" action). This is the headline fix: there must be an obvious text input to talk to the AI, not a hidden
+   command. Offer two modes in the same box: **"Describe a bullet"** (instruction) and **"Polish my notes"**
+   (paste raw ideas) — or just detect which the user did.
+2. **Show the candidates as a pick-list** — render `candidates` as 2–3 cards, each with the bullet text, an
+   **Edit** (inline-editable) field, a **Use this** button that inserts it at the cursor/selected section, and
+   the `rationale` as a subtle caption. `[placeholders]` are visually highlighted so the user knows to fill
+   them. This is the "dialog and visible results to pick or edit" the product needs.
+3. **Honesty step before inserting a flagged option** — if `needs_attestation` is true, show a light confirm:
+   *"This says you've {claim} — is that accurate?"* with **Yes, it's true / Edit it / Discard**. Only insert on
+   confirm. Surface `flagged_metrics` the same way ("you didn't give this number — real, or keep the
+   placeholder?"). (Same honesty posture the app already uses for tailoring/skill claims.)
+4. **Insert via the normal path** — "Use this" adds the bullet to the chosen section and saves a version, like
+   any other edit, so it flows into preview/versions.
+5. Keep it **friendly and discoverable**: a one-line example prompt in the empty box ("e.g. 'Add a bullet
+   about leading our migration to the cloud'"), and a tiny "AI" affordance next to each existing bullet to
+   improve *that* line (reuses `/documents/rephrase` for existing text, `compose-bullets` for new ones).
+
+**Acceptance:**
+- The résumé editor shows an obvious input to ask the AI for a bullet (describe one, or paste rough notes).
+- Submitting the example ask returns 2–3 candidate bullets, each editable, with a "Use this" that inserts it.
+- Options never show a fabricated number — they show a `[placeholder]` the user fills; a brand-new claim asks
+  the user to confirm it's true before inserting.
+- Inserting a chosen bullet updates the résumé (and saves a version) like any other edit.
+
+*(Backend: `POST /api/v1/resumes/{id}/compose-bullets` — drafts candidate bullets from a plain instruction
+and/or raw notes, honest (placeholders, attestation flags). Engine: `ResumeAssistant.compose_bullets`. Pairs
+with the existing `/documents/rephrase` for improving existing lines and `/apply-edits`+`/versions` to save.)*

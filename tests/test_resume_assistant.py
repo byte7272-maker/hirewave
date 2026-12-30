@@ -324,6 +324,46 @@ def test_rephrase_dedupes_and_drops_the_original():
     assert opts == ["strong", "solid"]  # "good"/"Good" (== input) removed, deduped
 
 
+# --- engine: compose new bullets from a plain-language ask -------------------
+def test_compose_bullets_drafts_options_and_flags_unevidenced_claims():
+    r = _resume("Experience\n- Managed IT operations across data centers\n")
+    llm = _RecordingLLM()
+    llm.complete = lambda *a, **k: (  # type: ignore
+        '[{"text":"Led enterprise AI implementation at scale, driving [X]% gains in team productivity",'
+        '"claims":["AI implementation at scale","team productivity ROI"],"rationale":"foregrounds AI"},'
+        '{"text":"Managed IT operations across multiple data centers","claims":["IT operations"],"rationale":"grounded"}]')
+    out = ResumeAssistant(llm=llm).compose_bullets(
+        r, instruction="Add a bullet about AI implementation at scale")
+    assert out[0]["text"].startswith("Led enterprise AI")
+    # First asserts claims the résumé doesn't evidence → listed as unverified.
+    assert out[0]["unverified_claims"] and out[0]["needs_attestation"] is True
+    # Second's claim is already in the résumé → not flagged unverified.
+    assert out[1]["unverified_claims"] == []
+
+
+def test_compose_bullets_polish_mode_keeps_evidenced_lines_unflagged():
+    r = _resume("- Built CI/CD pipelines in Python")
+    llm = _RecordingLLM()
+    llm.complete = lambda *a, **k: (  # type: ignore
+        '[{"text":"Built CI/CD pipelines in Python, cutting deploys to [N] minutes",'
+        '"claims":["CI/CD","Python"],"rationale":"polish"}]')
+    out = ResumeAssistant(llm=llm).compose_bullets(r, raw="built ci/cd pipelines in python")
+    # Raw ideas supplied by the user + claims already evidenced → no attestation forced.
+    assert out and out[0]["needs_attestation"] is False and out[0]["unverified_claims"] == []
+
+
+def test_compose_bullets_fallback_drafts_from_the_instruction():
+    # No usable LLM JSON → deterministic draft from the ask (strips the "add a bullet that" lead).
+    out = ResumeAssistant().compose_bullets(
+        _resume("- X"), instruction="Add a bullet that shows my leadership in AI at scale")
+    assert len(out) == 1 and "leadership in ai at scale" in out[0]["text"].lower()
+    assert out[0]["needs_attestation"] is True
+
+
+def test_compose_bullets_empty_input_returns_nothing():
+    assert ResumeAssistant().compose_bullets(_resume("- X")) == []
+
+
 # --- engine: incorporate user ideas -----------------------------------------
 def test_incorporate_fallback_includes_the_points():
     # With no usable LLM output, the deterministic merge still adds the candidate's
@@ -408,6 +448,27 @@ def _upload(client, h, text):
         "/api/v1/resumes/upload", headers=h,
         files={"file": ("cv.md", text.encode(), "text/markdown")},
     ).json()
+
+
+def test_api_compose_bullets_returns_candidates_and_validates_input():
+    state = AppState(exchanger=MockTokenExchanger())
+    rec = _RecordingLLM()
+    rec.complete = lambda *a, **k: (  # type: ignore
+        '[{"text":"Pioneered AI adoption at scale, lifting team output by [X]%",'
+        '"claims":["AI at scale"],"rationale":"r"}]')
+    state.resume_assistant.llm = rec
+    client = TestClient(create_app(state=state))
+    h = _auth(client)
+    rid = _upload(client, h, "Experience\n- Managed IT operations")["id"]
+    r = client.post(f"/api/v1/resumes/{rid}/compose-bullets", headers=h,
+                    json={"instruction": "Add a bullet about AI implementation at scale"})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["candidates"] and "AI" in b["candidates"][0]["text"]
+    assert b["candidates"][0]["needs_attestation"] is True   # a new, unevidenced claim
+    # Empty input is rejected.
+    assert client.post(f"/api/v1/resumes/{rid}/compose-bullets", headers=h,
+                       json={}).status_code == 400
 
 
 def test_api_strengthen_general_and_role():

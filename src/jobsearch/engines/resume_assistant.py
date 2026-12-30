@@ -1406,6 +1406,99 @@ class ResumeAssistant:
                 return alts[:count]
         return [span]
 
+    def compose_bullets(
+        self, resume: Resume, *, instruction: str = "", raw: str = "",
+        job=None, role: str = "", count: int = 3,
+    ) -> list[dict]:
+        """Draft candidate résumé bullets from a plain-language ask and/or rough notes, for the
+        user to pick from and edit.
+
+        Two kinds of input (either or both): ``instruction`` is the plain request ("add a bullet
+        that shows my work at the forefront of AI implementation at scale"); ``raw`` is rough idea
+        text to polish and expand. Returns up to ``count`` option dicts:
+        ``{text, claims, rationale, needs_attestation, unverified_claims}`` — best first.
+
+        Honest by construction: never fabricates a specific metric, employer, tool, or title (uses a
+        ``[bracketed placeholder]`` where a number would strengthen the line), and marks
+        ``needs_attestation`` when an option asserts something the résumé doesn't already evidence,
+        so the caller can ask the user to confirm it's true before inserting."""
+        instruction, raw = (instruction or "").strip(), (raw or "").strip()
+        if not instruction and not raw:
+            return []
+        count = max(1, min(int(count or 3), 6))
+        resume_text = (resume.rendered_text or "").strip()
+        low_resume = resume_text.lower()
+
+        target = ""
+        if job is not None:
+            target = f"\nTarget role: {getattr(job, 'title', '')} at {getattr(job, 'company', '')}. Mirror its language only where truthful."
+        elif role.strip():
+            target = f"\nTarget role: {role.strip()}."
+        ask = ""
+        if instruction:
+            ask += f"\nUser's request: {instruction}"
+        if raw:
+            ask += f"\nRough bullet idea(s) to polish and expand:\n{raw[:1500]}"
+
+        try:
+            out = self.premium.complete(
+                f"Draft {count} candidate résumé bullet points for the user to choose from, best "
+                "first. Each must be ONE line, start with a strong past-tense action verb, be "
+                "concise and achievement-oriented, and directly reflect the user's request. Where a "
+                "metric would strengthen it, use a [bracketed placeholder] such as [X]% or [N] — "
+                "NEVER invent a specific number, employer, tool, client, or title that isn't given. "
+                'Return ONLY a JSON array of objects: {"text": str, "claims": [str], "rationale": '
+                "str}, where `claims` lists the skills or accomplishments the bullet asserts."
+                + target +
+                f"\n\nThe user's current résumé (for grounding — don't contradict it):\n{resume_text[:2500]}"
+                + ask,
+                system="You are an expert résumé writer. You draft strong, truthful bullet options "
+                       "and never fabricate specific facts or numbers; output only a JSON array.",
+                max_tokens=700,
+            )
+            data = json.loads(_extract_json_array(out))
+            cands: list[dict] = []
+            seen: set[str] = set()
+            for item in (data if isinstance(data, list) else []):
+                if isinstance(item, str):
+                    item = {"text": item, "claims": [], "rationale": ""}
+                if not isinstance(item, dict):
+                    continue
+                text = str(item.get("text", "")).strip().lstrip("-*•").strip()
+                if not text or text.lower() in seen:
+                    continue
+                seen.add(text.lower())
+                claims = [str(c).strip() for c in (item.get("claims") or []) if str(c).strip()][:6]
+                # A claim the résumé doesn't already evidence needs the user's attestation.
+                unverified = [c for c in claims if c.lower() not in low_resume]
+                # A from-scratch ask (instruction, no raw facts) always asks the user to confirm.
+                needs = bool(unverified) or (bool(instruction) and not raw)
+                cands.append({
+                    "text": text, "claims": claims,
+                    "rationale": str(item.get("rationale", "")).strip(),
+                    "needs_attestation": needs, "unverified_claims": unverified,
+                })
+                if len(cands) >= count:
+                    break
+            if cands:
+                return cands
+        except Exception:  # noqa: BLE001 — deterministic fallback below
+            pass
+
+        # Deterministic fallback: shape the input into one editable draft (no LLM).
+        base = raw or re.sub(
+            r"^\s*(please\s+)?(add|write|create|include|give me)\s+(a|an|one|another)?\s*"
+            r"bullet\s*(point)?\s*(that|about|showing|which|to)?\s*",
+            "", instruction, flags=re.I).strip()
+        base = re.split(r"[.\n]", base)[0].strip().rstrip(".")[:200]
+        if not base:
+            return []
+        draft = base[0].upper() + base[1:]
+        return [{
+            "text": draft, "claims": [], "rationale": "A starting draft from your input — edit it and add a metric.",
+            "needs_attestation": bool(instruction and not raw), "unverified_claims": [],
+        }]
+
     # -- template style generation -----------------------------------------
     def generate_template_style(self, prompt: str) -> ResumeTemplateStyle:
         """Turn a plain-language style description ("clean two-column tech résumé, teal

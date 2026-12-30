@@ -43,6 +43,9 @@ from jobsearch.api.schemas import (
     DocumentReplaceLineRequest,
     ApplyEditsResult,
     CandidateMatch,
+    CandidateBullet,
+    ComposeBulletsRequest,
+    ComposeBulletsResponse,
     EditSuggestion,
     MatchBulletsRequest,
     MatchBulletsResponse,
@@ -856,6 +859,38 @@ def match_resume_bullets(
     threshold = min(1.0, max(0.0, body.threshold))
     results = match_bullets(candidates, targets, threshold=threshold)
     return MatchBulletsResponse(matches=[CandidateMatch(**r) for r in results])
+
+
+@router.post("/resumes/{resume_id}/compose-bullets", response_model=ComposeBulletsResponse)
+def compose_resume_bullets(
+    resume_id: str, body: ComposeBulletsRequest, user: CurrentUser, state: StateDep
+) -> ComposeBulletsResponse:
+    """Draft NEW résumé bullet options from a plain-language ask and/or rough notes — the editor's
+    "tell the AI what you want" box. Nothing is changed: it returns candidate bullets to pick from
+    and edit, then insert via the normal add/version path.
+
+    Examples: *"Add a bullet that shows my work at the forefront of AI implementation at scale,
+    including innovative ways to get ROI on team productivity"* → a few strong options; or paste
+    rough bullet ideas in ``raw`` to have them polished and expanded. Honest: never invents a
+    specific metric/employer/tool (uses a [placeholder]), and flags an option that asserts
+    something the résumé doesn't yet evidence so the user confirms it's true before inserting."""
+    if not (body.instruction or "").strip() and not (body.raw or "").strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "give an instruction or some raw bullet ideas")
+    plan_limits.consume_ai_edit(state, user)
+    plan_limits.enforce_ai_input(state, user, f"{body.instruction}\n{body.raw}")
+    resume = get_resume(resume_id, user, state)
+    job = _require_job(state, body.job_posting_id) if body.job_posting_id else None
+    options = state.resume_assistant.compose_bullets(
+        resume, instruction=body.instruction, raw=body.raw, job=job,
+        role=body.role, count=body.count,
+    )
+    # Flag any number an option introduces that wasn't in the user's own input (possibly invented).
+    from jobsearch.models.resume_schema import new_number_flags
+
+    source = f"{body.instruction}\n{body.raw}"
+    flags = new_number_flags(source, [(f"option[{i}]", o["text"]) for i, o in enumerate(options)])
+    return ComposeBulletsResponse(
+        candidates=[CandidateBullet(**o) for o in options], flagged_metrics=flags)
 
 
 @router.post("/resumes/{resume_id}/ai-edit", response_model=Resume)
