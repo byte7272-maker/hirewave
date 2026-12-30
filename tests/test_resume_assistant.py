@@ -471,6 +471,43 @@ def test_api_compose_bullets_returns_candidates_and_validates_input():
                        json={}).status_code == 400
 
 
+def test_api_commit_bullets_adds_a_real_entry_and_saves_a_version():
+    client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
+    h = _auth(client, "commit@demo.com")
+    rid = _upload(client, h, "## Experience\n- Managed billing\n- Did stuff\n")["id"]
+    base_v = client.get(f"/api/v1/resumes/{rid}", headers=h).json()["active_version"]
+    r = client.post(f"/api/v1/resumes/{rid}/bullets/commit", headers=h, json={
+        "suggestions": [{"action": "add", "section": "Experience",
+                         "anchor": "- Managed billing",
+                         "after": "Led enterprise AI rollout at scale"}]})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["applied"] == 1 and b["skipped"] == 0
+    # The bullet is really on the résumé, placed where asked, as a new ACTIVE version.
+    assert "Led enterprise AI rollout at scale" in b["resume"]["rendered_text"]
+    assert b["version"] == base_v + 1 and b["resume"]["active_version"] == b["version"]
+    assert f"version {b['version']}" in b["summary"]
+    assert b["outcomes"][0]["detail"].startswith("Added after")
+    # Persisted: a fresh GET of the résumé shows the new bullet on the active body.
+    after = client.get(f"/api/v1/resumes/{rid}", headers=h).json()
+    assert "Led enterprise AI rollout at scale" in after["rendered_text"]
+
+
+def test_api_commit_bullets_rejects_empty_and_does_not_save_a_no_op():
+    client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
+    h = _auth(client, "commit2@demo.com")
+    rid = _upload(client, h, "## Experience\n- Managed billing\n")["id"]
+    assert client.post(f"/api/v1/resumes/{rid}/bullets/commit", headers=h,
+                       json={"suggestions": []}).status_code == 400
+    base_v = client.get(f"/api/v1/resumes/{rid}", headers=h).json()["active_version"]
+    # A reword whose target isn't there applies nothing -> no new version is saved.
+    r = client.post(f"/api/v1/resumes/{rid}/bullets/commit", headers=h, json={
+        "suggestions": [{"action": "reword", "before": "- not present", "after": "x"}]})
+    b = r.json()
+    assert r.status_code == 200 and b["applied"] == 0 and b["skipped"] == 1
+    assert b["version"] == base_v and "Nothing changed" in b["summary"]
+
+
 def test_api_strengthen_general_and_role():
     client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
     h = _auth(client)

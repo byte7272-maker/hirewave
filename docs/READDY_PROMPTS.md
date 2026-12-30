@@ -12403,3 +12403,68 @@ frontend — just read.
 *(Backend: `GET /api/v1/resumes/prompts/recent` (context, limit) → `{context, latest, prompts[]}`; `compose-
 bullets` records the prompt automatically. Engine `PromptHistory` (per-user, per-context, capped 20, de-duped);
 model `PromptEntry` in the new `prompt_history` table. Generic `context` so other prompt boxes can reuse it.)*
+
+---
+
+## P410 — The missing step: one button that puts a confirmed bullet ON the résumé (and saves it)
+
+**Why (this is the gap users hit):** After composing a bullet, checking it, and confirming "Yes, it's true,"
+there is **no clear action that actually adds it to the résumé**. The flow dead-ends — the user can't tell if
+anything was saved, and the bullet never shows up on their real document. Root cause: committing used to need
+the frontend to chain `apply-edits` (preview only) → `/versions` (save) itself, and that was never wired. There
+is now **one endpoint** that does it in a single call and updates the actual résumé.
+
+**Endpoint — use this as the "Add to my résumé" button:**
+`POST /api/v1/resumes/{resume_id}/bullets/commit` (JWT)
+```jsonc
+// request — the approved bullet(s) + how to place each (same shape as apply-edits)
+{ "suggestions": [
+    { "action": "add", "section": "Experience",
+      "anchor": "- Managed billing",                    // optional: insert right after this line
+      "after": "Led enterprise AI rollout at scale, lifting team output by [X]%" }
+    // a replace is: { "action": "reword", "before": "- Ran our AI pilot", "after": "- Pioneered…" }
+  ],
+  "label": "",                 // optional version label
+  "instruction": ""            // optional note for the changelog
+}
+// response — proof it's on the résumé now
+{ "resume": { /* full updated résumé, with the new ACTIVE version */ },
+  "applied": 1, "skipped": 0,
+  "version": 5,                                           // the new active version number
+  "summary": "Updated your résumé — added 1 bullet. Saved as version 5.",
+  "outcomes": [ { "action": "add", "applied": true,
+                  "detail": "Added after \"Managed billing\"",
+                  "before": "- Managed billing", "after": "Led enterprise AI rollout…" } ] }
+```
+What this does, in ONE call: applies the bullet(s) with the chosen placement, **saves a new version and makes
+it active**, and returns the updated résumé. The document view, preview, download, and matching all follow the
+returned résumé immediately — no separate save step, no `apply-edits`-then-`/versions` dance. (Nothing is saved
+if nothing could be placed: `applied: 0`, no version bump, `summary: "Nothing changed."`)
+
+**UI — close the loop so the user KNOWS it happened:**
+1. **A real commit button.** After the honesty confirm ("Yes, it's true") and placement choice, show one clear
+   button: **"Add to résumé"** (or "Add N to résumé" for the checklist). Clicking it calls `bullets/commit`.
+   This is the step that was missing — make it obvious and final.
+2. **Swap in the returned résumé.** On success, replace the editor's résumé state with `response.resume` so the
+   new bullet is visibly **on the document** right away (it's already the active version server-side).
+3. **Confirm in plain words.** Show the `summary` as a success toast/banner ("Updated your résumé — added 1
+   bullet. Saved as version 5."), list the `outcomes` details, and **scroll to + highlight the new line(s)** in
+   the preview so the user physically sees where it landed. Optionally narrate the `summary` via the voice.
+4. **Point to the version.** Mention/flash the new `version` in the version switcher so it's clear a restore
+   point was saved (and they can revert).
+5. **Failure is legible too.** If `applied: 0`, don't claim success — show the `summary` and the skipped
+   `detail`(s) ("couldn't find the line to replace") and keep the bullet in the picker so they can retry/place
+   it differently.
+
+**Acceptance:**
+- After "Yes, it's true" there is a visible **"Add to résumé"** action; clicking it makes the bullet appear on
+  the résumé document immediately.
+- A plain confirmation states what changed and which version was saved; the changed line is highlighted.
+- Reloading the résumé still shows the bullet (it's the saved active version) — it's genuinely committed, not a
+  throwaway preview.
+- If a bullet can't be placed, the user is told clearly and nothing is silently saved.
+
+*(Backend: `POST /api/v1/resumes/{id}/bullets/commit` — applies adds (with `anchor`/`at` placement) and rewords,
+saves a new ACTIVE version, returns `{resume, applied, skipped, version, summary, outcomes}`. It's the committed
+counterpart to `apply-edits` (preview-only). Supersedes the "apply-edits → /versions" two-step in P408's step 4
+— use this single call instead.)*

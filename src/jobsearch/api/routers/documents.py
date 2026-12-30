@@ -44,6 +44,8 @@ from jobsearch.api.schemas import (
     ApplyEditsResult,
     CandidateMatch,
     CandidateBullet,
+    CommitBulletsRequest,
+    CommitBulletsResult,
     ComposeBulletsRequest,
     ComposeBulletsResponse,
     EditOutcome,
@@ -872,6 +874,79 @@ def apply_resume_edits(
             before=(s.anchor or s.before or ""), after=s.after or ""))
     return ApplyEditsResult(
         rendered_text=text, applied=applied, skipped=skipped, outcomes=outcomes)
+
+
+def _commit_summary(outcomes: list[EditOutcome], version: int) -> str:
+    """One plain sentence: what landed on the résumé and which version it saved as."""
+    adds = sum(1 for o in outcomes if o.applied and o.action == "add")
+    rew = sum(1 for o in outcomes if o.applied and o.action == "reword")
+    rem = sum(1 for o in outcomes if o.applied and o.action == "remove")
+    skipped = sum(1 for o in outcomes if not o.applied)
+    parts: list[str] = []
+    if adds:
+        parts.append(f"added {adds} bullet{'s' if adds != 1 else ''}")
+    if rew:
+        parts.append(f"replaced {rew} bullet{'s' if rew != 1 else ''}")
+    if rem:
+        parts.append(f"removed {rem} bullet{'s' if rem != 1 else ''}")
+    note = f" ({skipped} skipped — couldn't be placed.)" if skipped else ""
+    if not parts:
+        return "Nothing changed." + note
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return f"Updated your résumé — {joined}. Saved as version {version}." + note
+
+
+@router.post("/resumes/{resume_id}/bullets/commit", response_model=CommitBulletsResult)
+def commit_resume_bullets(
+    resume_id: str, body: CommitBulletsRequest, user: CurrentUser, state: StateDep
+) -> CommitBulletsResult:
+    """Insert the user's approved bullet(s) into the résumé **and save them** in one call —
+    the single "add this to my résumé" action after the pick → place → confirm flow. Applies
+    each add (honouring ``anchor``/``at`` placement) or reword (a replace), saves the result
+    as a new version and **makes it active** so the document view, preview and matching all
+    show it, then returns the updated résumé plus a plain receipt of what happened.
+
+    This is the committed counterpart to ``/apply-edits`` (which only previews): one request
+    turns a confirmed bullet into a real résumé entry, so the UI never has to stitch
+    apply→save itself."""
+    suggestions = [s for s in (body.suggestions or []) if (s.action or "").strip()]
+    if not suggestions:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "no bullets to add")
+    resume = get_resume(resume_id, user, state)
+    text = resume.rendered_text or ""
+    applied = skipped = 0
+    outcomes: list[EditOutcome] = []
+    for s in suggestions:
+        text, ok, detail = _apply_edit(text, s)
+        applied += 1 if ok else 0
+        skipped += 0 if ok else 1
+        outcomes.append(EditOutcome(
+            action=(s.action or "").lower(), applied=ok, detail=detail,
+            before=(s.anchor or s.before or ""), after=s.after or ""))
+    if not applied:
+        # Nothing could be placed — don't save an empty/no-op version; tell the user why.
+        return CommitBulletsResult(
+            resume=resume, applied=0, skipped=skipped, version=resume.active_version or 1,
+            summary=_commit_summary(outcomes, resume.active_version or 1), outcomes=outcomes)
+    # Save as a new, ACTIVE version — the résumé the user sees/downloads now includes it.
+    new_text = _restore_identity_block(text, resume.rendered_text or "")
+    job = _require_job(state, body.job_posting_id) if body.job_posting_id else None
+    _add_version(resume, text_attr="rendered_text", new_content=new_text,
+                 label=body.label, source=("tailored" if job else "revision"),
+                 instruction=(body.instruction or "Added bullet(s) via Ask AI"),
+                 job=job, state=state, content_html="")
+    resume.quality_score = None
+    resume.quality_grade = ""
+    state.resumes.add(resume)
+    state.log_activity(
+        user.id, "versioned", "resume", subject_id=resume.id,
+        subject_label=_resume_label(resume),
+        detail=(body.label or f"added {applied} bullet(s)"))
+    graded = ensure_resume_grade(state, resume)
+    return CommitBulletsResult(
+        resume=graded, applied=applied, skipped=skipped,
+        version=graded.active_version or 1,
+        summary=_commit_summary(outcomes, graded.active_version or 1), outcomes=outcomes)
 
 
 @router.post("/resumes/{resume_id}/match-bullets", response_model=MatchBulletsResponse)

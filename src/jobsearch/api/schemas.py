@@ -19,6 +19,7 @@ from jobsearch.models import (
     EvidenceKind,
     Figure,
     JobPosting,
+    Resume,
     ResumeData,
     ResumeFormat,
     ResumeSuggestion,
@@ -939,6 +940,30 @@ class ApplyEditsResult(BaseModel):
     applied: int         # edits applied
     skipped: int         # edits whose `before` text wasn't found
     outcomes: list[EditOutcome] = Field(default_factory=list)  # per-edit, in order applied
+
+
+class CommitBulletsRequest(BaseModel):
+    """Insert the user's approved bullet(s) into the résumé AND save them in one step — the
+    single "add this to my résumé" action after the pick/place/confirm flow. Each suggestion
+    is an add (optionally with ``anchor``/``at`` placement) or a reword (a replace)."""
+
+    suggestions: list[EditSuggestion] = Field(default_factory=list)
+    label: str = ""              # optional version label (auto-generated when empty)
+    instruction: str = ""        # optional provenance note for the version changelog
+    job_posting_id: str = ""     # optional: tag the saved version as tailored to this job
+
+
+class CommitBulletsResult(BaseModel):
+    """What happened, stated plainly: the updated résumé (now the active version — the
+    document view, preview and matching all follow), a per-edit receipt, and a one-line
+    summary so the user knows the bullet is really on their résumé."""
+
+    resume: Resume
+    applied: int
+    skipped: int
+    version: int                 # the new active version number
+    summary: str                 # e.g. 'Added 2 bullets to Experience. Saved as version 5.'
+    outcomes: list[EditOutcome] = Field(default_factory=list)
 
 
 class MatchBulletsRequest(BaseModel):
