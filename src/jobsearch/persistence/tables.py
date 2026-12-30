@@ -38,6 +38,7 @@ from jobsearch.models import (
     ExperienceHighlight,
     ExposureFinding,
     HighlightsRun,
+    PromptEntry,
     InboxMessage,
     Invite,
     JobAuthenticityRecord,
@@ -126,6 +127,9 @@ _SPECS: dict[str, TableSpec] = {
     ),
     "highlights_runs": TableSpec(
         "highlights_runs", HighlightsRun, "id", ("user_id", "resume_id")
+    ),
+    "prompt_history": TableSpec(
+        "prompt_history", PromptEntry, "id", ("user_id", "context")
     ),
     "persona_voices": TableSpec(
         "persona_voices", PersonaVoice, "id", ("user_id", "persona_id")

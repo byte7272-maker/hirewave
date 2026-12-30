@@ -12361,3 +12361,45 @@ all of it (smart Add/Replace, chosen placement, and a plain "here's what changed
 *(Backend ready: `match-bullets` (Add/Replace + alternatives) already existed; `apply-edits` now takes `anchor`
 and `at` on an add for placement, and returns an `outcomes[]` receipt (`{action, applied, detail, before,
 after}`). Engine `_apply_edit` does the placement + builds each `detail`. Save via `/resumes/{id}/versions`.)*
+
+---
+
+## P409 — Remember the user's recent AI prompts (restore the last one after a reload)
+
+**Why:** The last prompt a user typed into the "Ask AI" bullet box is lost on reload — they have to retype it.
+Prompts should be remembered per user. The backend now stores each user's recent prompts (per box) and serves
+them back, so the box can **pre-fill the last prompt on load** and offer a **recent-prompts pick-list**.
+
+**Endpoint:** `GET /api/v1/resumes/prompts/recent?context=compose_bullets&limit=10` (JWT)
+```jsonc
+{ "context": "compose_bullets",
+  "latest": "Add a bullet about leading our migration to the cloud",   // restore-on-reload value
+  "prompts": [                                                          // newest first, de-duped
+    { "id": "prm_…", "text": "Add a bullet about leading our migration to the cloud", "created_at": "…" },
+    { "id": "prm_…", "text": "Rewrite my summary to foreground AI leadership", "created_at": "…" }
+  ] }
+```
+Recording is automatic: every `compose-bullets` call saves what the user typed (`instruction`, or `raw` if
+that's all they gave) under `context: "compose_bullets"`. History is **per user**, capped at **20 per box**,
+and an identical prompt is bumped to the top rather than duplicated. No write endpoint is needed from the
+frontend — just read.
+
+**UI:**
+1. **Restore on load.** When the résumé editor's Ask-AI box mounts, call the endpoint and, if the box is empty,
+   pre-fill it with `latest` (or show it as faint placeholder/"restore" chip the user taps to fill). So a reload
+   no longer loses what they typed.
+2. **Recent-prompts pick-list.** Add a small **"Recent"** affordance (dropdown or chips under the box) listing
+   `prompts` (show each `text`, truncated; title-tooltip the full text). Clicking one fills the box so they can
+   reuse or tweak it. A "×"/"Clear" is optional (there's no delete endpoint yet — just don't show it, or hide
+   the list).
+3. **Keep it unobtrusive.** Don't auto-submit — filling the box is all this does; the user still hits send. The
+   list is per-box, so if other AI boxes adopt it later they pass their own `context`.
+
+**Acceptance:**
+- After typing a prompt and reloading the page, the Ask-AI box shows the last prompt again (no retyping).
+- A "Recent" list shows the user's last several prompts, newest first; clicking one fills the box.
+- The history is private to the user and never shows another user's prompts.
+
+*(Backend: `GET /api/v1/resumes/prompts/recent` (context, limit) → `{context, latest, prompts[]}`; `compose-
+bullets` records the prompt automatically. Engine `PromptHistory` (per-user, per-context, capped 20, de-duped);
+model `PromptEntry` in the new `prompt_history` table. Generic `context` so other prompt boxes can reuse it.)*

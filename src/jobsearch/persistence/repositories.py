@@ -33,6 +33,7 @@ from jobsearch.models import (
     ExperienceHighlight,
     ExposureFinding,
     HighlightsRun,
+    PromptEntry,
     InboxMessage,
     Invite,
     JobAuthenticityRecord,
@@ -90,6 +91,7 @@ class Repositories:
     receipts: Repository[ApplicationReceipt]
     companies: Repository[CompanyProfile]
     highlights_runs: Repository[HighlightsRun]
+    prompt_history: Repository[PromptEntry]
     persona_voices: Repository[PersonaVoice]
     custom_voices: Repository[CustomVoice]
     onboarding: Repository[OnboardingProgress]
@@ -152,6 +154,7 @@ def build_repositories(
             receipts=InMemoryRepository(),
             companies=InMemoryRepository(),
             highlights_runs=InMemoryRepository(),
+            prompt_history=InMemoryRepository(),
             persona_voices=InMemoryRepository(),
             custom_voices=InMemoryRepository(),
             onboarding=InMemoryRepository(id_attr="user_id"),
@@ -214,6 +217,7 @@ def build_repositories(
         receipts=repo("receipts"),
         companies=repo("company_profiles"),
         highlights_runs=repo("highlights_runs"),
+        prompt_history=repo("prompt_history"),
         persona_voices=repo("persona_voices"),
         custom_voices=repo("custom_voices"),
         onboarding=repo("onboarding"),

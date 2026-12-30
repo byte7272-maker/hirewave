@@ -48,6 +48,8 @@ from jobsearch.api.schemas import (
     ComposeBulletsResponse,
     EditOutcome,
     EditSuggestion,
+    RecentPrompt,
+    RecentPromptsResponse,
     MatchBulletsRequest,
     MatchBulletsResponse,
     ReplaceRequest,
@@ -918,6 +920,10 @@ def compose_resume_bullets(
     something the résumé doesn't yet evidence so the user confirms it's true before inserting."""
     if not (body.instruction or "").strip() and not (body.raw or "").strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "give an instruction or some raw bullet ideas")
+    # Remember what the user typed so the box can restore it after a reload / offer history.
+    state.prompt_history.record(
+        user_id=user.id, context="compose_bullets",
+        text=(body.instruction or body.raw or ""))
     plan_limits.consume_ai_edit(state, user)
     plan_limits.enforce_ai_input(state, user, f"{body.instruction}\n{body.raw}")
     resume = get_resume(resume_id, user, state)
@@ -933,6 +939,23 @@ def compose_resume_bullets(
     flags = new_number_flags(source, [(f"option[{i}]", o["text"]) for i, o in enumerate(options)])
     return ComposeBulletsResponse(
         candidates=[CandidateBullet(**o) for o in options], flagged_metrics=flags)
+
+
+@router.get("/resumes/prompts/recent", response_model=RecentPromptsResponse)
+def recent_ai_prompts(
+    user: CurrentUser, state: StateDep, context: str = "compose_bullets", limit: int = 10
+) -> RecentPromptsResponse:
+    """This user's recent AI-prompt-box entries (newest first) so the box can restore the
+    last prompt after a reload (``latest``) and offer the rest as a pick-list. ``context``
+    names the box (default the Ask-AI "compose bullets" box)."""
+    ctx = (context or "compose_bullets").strip() or "compose_bullets"
+    limit = max(1, min(int(limit or 10), 50))
+    entries = state.prompt_history.recent(user.id, ctx, limit=limit)
+    return RecentPromptsResponse(
+        context=ctx,
+        latest=(entries[0].text if entries else ""),
+        prompts=[RecentPrompt(id=e.id, text=e.text, created_at=e.created_at) for e in entries],
+    )
 
 
 @router.post("/resumes/{resume_id}/ai-edit", response_model=Resume)

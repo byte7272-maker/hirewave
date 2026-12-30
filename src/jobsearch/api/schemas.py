@@ -1085,6 +1085,23 @@ class ComposeBulletsRequest(BaseModel):
     count: int = 3            # how many candidate bullets to return (1-6)
 
 
+class RecentPrompt(BaseModel):
+    """One remembered prompt the user typed into an AI box."""
+
+    id: str
+    text: str
+    created_at: datetime
+
+
+class RecentPromptsResponse(BaseModel):
+    """A user's recent prompts for one box (newest first), so the box can restore the last
+    one after a reload and offer the rest as a pick-list."""
+
+    context: str
+    latest: str = ""                                        # the most recent prompt text
+    prompts: list[RecentPrompt] = Field(default_factory=list)
+
+
 class CandidateBullet(BaseModel):
     """One drafted bullet to pick from and edit before inserting."""
 

@@ -50,6 +50,7 @@ from jobsearch.engines.receipts import ReceiptEngine
 from jobsearch.engines.experience import ExperienceEngine
 from jobsearch.engines.gmail_fetch import build_gmail_fetcher
 from jobsearch.engines.highlights_history import HighlightsHistory
+from jobsearch.engines.prompt_history import PromptHistory
 from jobsearch.engines.sourcing.imap_source import build_job_mail_source
 from jobsearch.engines.inbox import InboxEngine
 from jobsearch.engines.practice import PracticeEngine
@@ -236,6 +237,9 @@ class AppState:
         # Remembers the editor's last generated bullets + prompt per résumé, so the
         # Documents editor reloads them by default (no re-running the AI each session).
         self.highlights_history = HighlightsHistory(repo=repos.highlights_runs)
+        # Remembers each user's recent AI-prompt-box entries (per box), so a box can
+        # restore the last prompt after a reload and offer a recent-prompts list.
+        self.prompt_history = PromptHistory(repo=repos.prompt_history)
         self.community = CommunityQuestionEngine(repo=repos.community_questions)
         self.matching = MatchingEngine(embedder=embedder)
         # Suggested job titles: roles the user is qualified for (résumé + history),
