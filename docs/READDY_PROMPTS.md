@@ -12279,3 +12279,85 @@ claims something your résumé doesn't already show, so you confirm it's true be
 *(Backend: `POST /api/v1/resumes/{id}/compose-bullets` — drafts candidate bullets from a plain instruction
 and/or raw notes, honest (placeholders, attestation flags). Engine: `ResumeAssistant.compose_bullets`. Pairs
 with the existing `/documents/rephrase` for improving existing lines and `/apply-edits`+`/versions` to save.)*
+
+---
+
+## P408 — After composing bullets: a clear pick → place → confirm flow (no more "where did it go?")
+
+**Why:** After the new Ask-AI bullets (P407), the moment the user hits **"Yes, it's true"** the flow goes dark —
+you can't tell whether the bullet was added or replaced one, or where in the résumé it landed. Fix it with an
+explicit **checklist → per-bullet decision → placement → visible confirmation** flow. The backend now supports
+all of it (smart Add/Replace, chosen placement, and a plain "here's what changed" result).
+
+**Flow & endpoints:**
+
+1. **Checklist of candidates.** Render the `candidates` from `compose-bullets` as a **multi-select checklist**
+   (not auto-insert). Each row: the bullet (inline-editable), its `rationale`, and a checkbox. The user ticks
+   the ones they want. A "Select all" is fine.
+
+2. **Per-bullet decision — Add or Replace? (auto-suggested).** When the user has ticked their bullets, call
+   `POST /api/v1/resumes/{id}/match-bullets` with `{ "candidates": [<ticked bullet texts>] }`. For each it
+   returns:
+   ```jsonc
+   { "candidate": "Led enterprise AI rollout…",
+     "recommend": "replace",                 // or "add"
+     "replace": { "line": "- Ran our AI pilot", "text": "Ran our AI pilot", "score": 0.72 },
+     "alternatives": [ { "line": "- …", "text": "…", "score": 0.4 } ] }   // other close bullets
+   ```
+   Show this as the follow-up the user asked for: a small control per bullet — **"➕ Add as new"** vs **"🔄
+   Replace: *Ran our AI pilot*"** — pre-selected to `recommend`, with the `alternatives` in a dropdown so they
+   can pick a *different* bullet to replace. This directly answers "is it an add? which bullet gets replaced?"
+
+3. **Placement — where in the order? (only for Adds).** For each **Add**, let the user choose where it goes:
+   a simple picker — **Top of {section}**, **End of {section}**, or **After: <existing bullet>** (a dropdown of
+   that section's current bullets). Default to End of the most relevant section. This maps straight to the
+   `apply-edits` fields below.
+
+4. **One confirm, then apply.** A single **"Apply N changes"** button (with a plain-English summary list: *"Add
+   'Led enterprise AI rollout…' after 'Managed billing'; Replace 'Ran our AI pilot' with 'Pioneered…'"*). On
+   click, build the approved edits and call `POST /api/v1/resumes/{id}/apply-edits`:
+   ```jsonc
+   { "suggestions": [
+       // an ADD, placed after a chosen bullet:
+       { "action": "add", "section": "Experience",
+         "anchor": "- Managed billing",            // NEW: insert right AFTER this line
+         "after": "Led enterprise AI rollout at scale, lifting team output by [X]%" },
+       // an ADD at the end of a section (no anchor):
+       { "action": "add", "section": "Experience", "at": "bottom", "after": "Owned the cloud migration" },
+       // a REPLACE = a reword of the matched line:
+       { "action": "reword", "before": "- Ran our AI pilot", "after": "- Pioneered our AI pilot…" }
+   ] }
+   ```
+   `anchor` (insert after that bullet) and `at` ("top"|"bottom" of `section`) are new — they put the bullet
+   exactly where the user chose in step 3.
+
+5. **Visible confirmation of what happened.** `apply-edits` now returns an **`outcomes`** array — show it. Each:
+   ```jsonc
+   { "action": "add", "applied": true, "detail": "Added after \"Managed billing\"",
+     "before": "- Managed billing", "after": "Led enterprise AI rollout…" }
+   ```
+   Render a short **"✓ Done"** panel listing each `detail` ("Added after 'Managed billing'", "Replaced 'Ran our
+   AI pilot' → 'Pioneered…'", or "Skipped — couldn't find …"), and **scroll/highlight the changed lines** in the
+   résumé preview so the user physically sees where each bullet landed. Then the usual save: POST the returned
+   `rendered_text` to `/resumes/{id}/versions`. (Optional but nice: narrate the summary — "Added two bullets to
+   your Experience section and replaced one" — using the existing narration control.)
+
+**Confirmations / approvals (keep it friendly):**
+- Nothing is inserted until the user ticks bullets **and** presses "Apply" — no silent writes.
+- The honesty confirm from P407 (`needs_attestation`) happens **before** a bullet enters the checklist-approved
+  set, so a flagged claim is confirmed true first, then placed.
+- The "Apply N changes" summary is the last human checkpoint; the `outcomes` panel is the receipt.
+- A visual (highlight the new/changed lines) and optional voice confirmation close the loop.
+
+**Acceptance:**
+- Composed bullets appear as a **checklist**; the user chooses which to use.
+- For each chosen bullet the UI shows **Add vs Replace** (pre-filled from `match-bullets`) and, for a replace,
+  **which existing bullet** (changeable via `alternatives`).
+- For each Add the user can choose **placement** (top/end of section, or after a specific bullet) and it lands
+  exactly there.
+- After applying, a **confirmation panel** lists what happened to each bullet and the changed lines are
+  highlighted in the résumé — the user is never left wondering where a bullet went.
+
+*(Backend ready: `match-bullets` (Add/Replace + alternatives) already existed; `apply-edits` now takes `anchor`
+and `at` on an add for placement, and returns an `outcomes[]` receipt (`{action, applied, detail, before,
+after}`). Engine `_apply_edit` does the placement + builds each `detail`. Save via `/resumes/{id}/versions`.)*

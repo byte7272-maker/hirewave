@@ -877,15 +877,41 @@ def test_apply_edit_is_deterministic():
     from jobsearch.api.schemas import EditSuggestion
 
     text = "## Experience\n- Managed billing\n- Did stuff\n## Skills\nPython"
-    t, ok = _apply_edit(text, EditSuggestion(action="reword", before="- Managed billing",
-                                             after="- Led billing, cut latency 40%"))
+    t, ok, d = _apply_edit(text, EditSuggestion(action="reword", before="- Managed billing",
+                                                after="- Led billing, cut latency 40%"))
     assert ok and "Led billing, cut latency 40%" in t and "Managed billing" not in t
-    t2, ok2 = _apply_edit(text, EditSuggestion(action="remove", before="- Did stuff"))
-    assert ok2 and "Did stuff" not in t2
-    t3, ok3 = _apply_edit(text, EditSuggestion(action="add", section="Skills", after="AWS"))
+    assert d.startswith("Replaced")
+    t2, ok2, d2 = _apply_edit(text, EditSuggestion(action="remove", before="- Did stuff"))
+    assert ok2 and "Did stuff" not in t2 and d2.startswith("Removed")
+    t3, ok3, _ = _apply_edit(text, EditSuggestion(action="add", section="Skills", after="AWS"))
     assert ok3 and "- AWS" in t3
-    t4, ok4 = _apply_edit(text, EditSuggestion(action="reword", before="not present", after="x"))
-    assert not ok4 and t4 == text  # before not found -> skipped, text unchanged
+    t4, ok4, d4 = _apply_edit(text, EditSuggestion(action="reword", before="not present", after="x"))
+    assert not ok4 and t4 == text and d4.startswith("Skipped")  # not found -> skipped, unchanged
+
+
+def test_apply_edit_places_an_added_bullet_where_the_user_chose():
+    from jobsearch.api.routers.documents import _apply_edit
+    from jobsearch.api.schemas import EditSuggestion
+
+    text = "## Experience\n- Managed billing\n- Did stuff\n## Skills\n- Python"
+    # ADD after a chosen anchor bullet → lands right after it, not at the top/end.
+    t, ok, d = _apply_edit(text, EditSuggestion(
+        action="add", section="Experience", anchor="- Managed billing", after="Led AI rollout at scale"))
+    assert ok and 'Added after "Managed billing"' == d
+    lines = t.split("\n")
+    assert lines.index("- Led AI rollout at scale") == lines.index("- Managed billing") + 1
+    # ADD at the bottom of a section → after the last bullet of that section, before next heading.
+    t2, ok2, d2 = _apply_edit(text, EditSuggestion(
+        action="add", section="Experience", at="bottom", after="Owned the migration"))
+    l2 = t2.split("\n")
+    assert ok2 and d2 == "Added to the end of Experience"
+    assert l2.index("- Owned the migration") == l2.index("- Did stuff") + 1
+    # ADD at the top of a section (default) → right under the heading.
+    t3, ok3, d3 = _apply_edit(text, EditSuggestion(
+        action="add", section="Experience", after="Promoted twice"))
+    l3 = t3.split("\n")
+    assert ok3 and d3 == "Added to Experience"
+    assert l3.index("- Promoted twice") == l3.index("## Experience") + 1
 
 
 def test_api_suggest_and_apply_edits_flow():

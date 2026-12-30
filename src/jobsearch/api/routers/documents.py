@@ -46,6 +46,7 @@ from jobsearch.api.schemas import (
     CandidateBullet,
     ComposeBulletsRequest,
     ComposeBulletsResponse,
+    EditOutcome,
     EditSuggestion,
     MatchBulletsRequest,
     MatchBulletsResponse,
@@ -784,33 +785,69 @@ def _explicit_replacement(content: str, instruction: str) -> tuple[str, int]:
     return _swap_line(content, m.group("old") or "", m.group("new") or "")
 
 
-def _apply_edit(text: str, s: EditSuggestion) -> tuple[str, bool]:
-    """Apply one approved edit to the résumé text. Returns (new_text, applied)."""
+def _short(s: str, n: int = 48) -> str:
+    """A compact, quote-ready snippet of a line for an outcome message."""
+    s = re.sub(r"\s+", " ", (s or "").lstrip("-*•").strip())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _is_heading(ln: str) -> bool:
+    """A markdown section heading line (## Experience) or an ALL-CAPS section label."""
+    t = ln.strip()
+    if not t:
+        return False
+    return t.startswith("#") or (len(t) <= 40 and t == t.upper() and bool(re.search(r"[A-Z]", t)))
+
+
+def _apply_edit(text: str, s: EditSuggestion) -> tuple[str, bool, str]:
+    """Apply one approved edit to the résumé text. Returns (new_text, applied, detail)
+    where ``detail`` plainly says what happened, so the UI can confirm it to the user."""
     action = (s.action or "").lower()
     if action == "reword" and s.before:
         loc = _locate_before(text, s.before)
         if loc is not None:
-            return text.replace(loc, s.after, 1), True
-        return text, False
+            return (text.replace(loc, s.after, 1), True,
+                    f'Replaced "{_short(loc)}" → "{_short(s.after)}"')
+        return text, False, f'Skipped — couldn\'t find "{_short(s.before)}" to reword'
     if action == "remove" and s.before:
         loc = _locate_before(text, s.before)
         if loc is not None:
             out = text.replace(loc, "", 1)
             # tidy the blank line a full-line removal leaves behind
-            return re.sub(r"\n[ \t]*\n[ \t]*\n", "\n\n", out), True
-        return text, False
+            out = re.sub(r"\n[ \t]*\n[ \t]*\n", "\n\n", out)
+            return out, True, f'Removed "{_short(loc)}"'
+        return text, False, f'Skipped — couldn\'t find "{_short(s.before)}" to remove'
     if action == "add" and s.after:
+        bullet = s.after if s.after.lstrip().startswith(("-", "*", "•")) else f"- {s.after}"
         lines = text.split("\n")
+        # 1) Explicit placement: insert immediately AFTER the chosen anchor bullet.
+        if s.anchor:
+            loc = _locate_before(text, s.anchor)
+            if loc is not None:
+                for i, ln in enumerate(lines):
+                    if ln == loc:
+                        lines.insert(i + 1, bullet)
+                        return "\n".join(lines), True, f'Added after "{_short(loc)}"'
+            # anchor not found -> fall through to section / end placement
+        # 2) Section placement (top by default, bottom when asked).
         if s.section:
-            # insert after the named section's heading (markdown "## Section")
             for i, ln in enumerate(lines):
                 if ln.lstrip("#").strip().lower() == s.section.strip().lower():
-                    lines.insert(i + 1, f"- {s.after}" if not s.after.lstrip().startswith("-") else s.after)
-                    return "\n".join(lines), True
-        # no section match -> append at end
-        tail = s.after if s.after.lstrip().startswith("-") else f"- {s.after}"
-        return text.rstrip() + "\n" + tail + "\n", True
-    return text, False
+                    if (s.at or "").lower() == "bottom":
+                        j = i + 1
+                        while j < len(lines) and not _is_heading(lines[j]):
+                            j += 1
+                        # step back over trailing blank lines so it joins the section
+                        k = j
+                        while k - 1 > i and not lines[k - 1].strip():
+                            k -= 1
+                        lines.insert(k, bullet)
+                        return "\n".join(lines), True, f'Added to the end of {s.section.strip()}'
+                    lines.insert(i + 1, bullet)
+                    return "\n".join(lines), True, f'Added to {s.section.strip()}'
+        # 3) No anchor/section match -> append at end.
+        return text.rstrip() + "\n" + bullet + "\n", True, "Added at the end"
+    return text, False, "Skipped — nothing to apply"
 
 
 @router.post("/resumes/{resume_id}/apply-edits", response_model=ApplyEditsResult)
@@ -823,11 +860,16 @@ def apply_resume_edits(
     resume = get_resume(resume_id, user, state)
     text = resume.rendered_text or ""
     applied = skipped = 0
+    outcomes: list[EditOutcome] = []
     for s in body.suggestions:
-        text, ok = _apply_edit(text, s)
+        text, ok, detail = _apply_edit(text, s)
         applied += 1 if ok else 0
         skipped += 0 if ok else 1
-    return ApplyEditsResult(rendered_text=text, applied=applied, skipped=skipped)
+        outcomes.append(EditOutcome(
+            action=(s.action or "").lower(), applied=ok, detail=detail,
+            before=(s.anchor or s.before or ""), after=s.after or ""))
+    return ApplyEditsResult(
+        rendered_text=text, applied=applied, skipped=skipped, outcomes=outcomes)
 
 
 @router.post("/resumes/{resume_id}/match-bullets", response_model=MatchBulletsResponse)
@@ -917,7 +959,7 @@ def ai_edit_resume(
     text = base.rendered_text or ""
     applied = 0
     for e in edits:
-        text, ok = _apply_edit(text, EditSuggestion(**e))
+        text, ok, _ = _apply_edit(text, EditSuggestion(**e))
         applied += 1 if ok else 0
     # Fallback so an instruction is never silently ignored: if no targeted edit could be
     # located, apply the instruction as a full-document rewrite (skip for pure-formatting
@@ -967,7 +1009,7 @@ def ai_edit_cover_letter(
     text = base_text or ""
     applied = 0
     for e in edits:
-        text, ok = _apply_edit(text, EditSuggestion(**e))
+        text, ok, _ = _apply_edit(text, EditSuggestion(**e))
         applied += 1 if ok else 0
     if applied == 0 and not state.resume_assistant.is_formatting_instruction(body.instruction):
         rewritten = state.resume_assistant.apply_instruction_text(
@@ -1012,7 +1054,7 @@ def ai_edit_document(
             original, body.instruction, job=job, kind=body.kind
         )
         for e in edits:
-            text, ok = _apply_edit(text, EditSuggestion(**e))
+            text, ok, _ = _apply_edit(text, EditSuggestion(**e))
             applied += 1 if ok else 0
     # Never silently ignore an instruction: fall back to a whole-document rewrite when no
     # targeted edit located (skip pure-formatting ops — those are deterministic).

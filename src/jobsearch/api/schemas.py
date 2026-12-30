@@ -842,6 +842,12 @@ class EditSuggestion(BaseModel):
     before: str = ""   # exact existing résumé text to change (empty for add)
     after: str = ""    # new text (empty for remove)
     rationale: str = ""
+    #: ADD placement (optional). ``anchor`` = insert the new bullet immediately AFTER this
+    #: existing line (how the user chooses where in the bullet order it lands); ``at`` =
+    #: "top" | "bottom" of ``section`` when there's no anchor. Defaults keep the old
+    #: behaviour (top of the named section, else end of the résumé).
+    anchor: str = ""
+    at: str = ""
 
 
 class SuggestEditsResponse(BaseModel):
@@ -917,10 +923,22 @@ class ApplyEditsRequest(BaseModel):
     suggestions: list[EditSuggestion] = Field(default_factory=list)
 
 
+class EditOutcome(BaseModel):
+    """What actually happened to one edit, so the UI can show the user plainly where the
+    bullet went (added after X / replaced Y / appended) instead of leaving it a mystery."""
+
+    action: str            # "add" | "remove" | "reword"
+    applied: bool
+    detail: str            # human-readable: 'Added after "…"', 'Replaced "…" → "…"', 'Skipped — …'
+    before: str = ""       # the line changed/removed (reword/remove) or the anchor (add)
+    after: str = ""        # the new/updated line
+
+
 class ApplyEditsResult(BaseModel):
     rendered_text: str   # the updated résumé text (preview — save via /versions)
     applied: int         # edits applied
     skipped: int         # edits whose `before` text wasn't found
+    outcomes: list[EditOutcome] = Field(default_factory=list)  # per-edit, in order applied
 
 
 class MatchBulletsRequest(BaseModel):
