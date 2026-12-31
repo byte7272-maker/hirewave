@@ -12554,3 +12554,55 @@ refreshing matches) — those are the only places a yes/no is posed.
 *(Backend: `observe_action` fallback is announce-only now — `{action, reply}` with no reflexive offer; curated
 `ACTION_ACKS` still carry a `next` offer where useful. Frontend should gate Yes/No chips on `offer` presence and
 report only meaningful actions.)*
+
+---
+
+## P413 — Adjusting a bullet must not reintroduce one you already handled (no repeating the list)
+
+**Why:** When the user refines one bullet, then asks to change a *different* idea, the assistant re-proposes the
+first change — forgetting what was already done. Users must never be forced to re-list earlier changes to make a
+new adjustment. `compose-bullets` is stateless per call, so it needs to be told what's already handled.
+
+**Backend change (done):** `POST /api/v1/resumes/{id}/compose-bullets` now accepts an **`exclude`** array —
+bullets/ideas the user has already **added or dismissed this editing session**. The engine will not re-propose
+any of them (nor close rewordings), and in "add a new bullet" mode it also won't restate a bullet already on the
+résumé. (Polish mode — when `raw` is sent — still lets you expand an existing line, since that's the point.)
+```jsonc
+{ "instruction": "now add one about mentoring juniors",
+  "exclude": [
+    "Led enterprise AI rollout at scale, lifting team output by [X]%",   // already added
+    "Owned the cloud migration"                                          // already dismissed
+  ] }
+// -> candidates contain only NEW bullets for THIS request; the earlier ones are never resurrected.
+```
+
+**Frontend behavior:**
+1. **Keep a session set of handled bullets.** As the user **adds** a bullet (commit) or **dismisses** a
+   candidate, push its text into a client-side `handled` list for this résumé/editing session.
+2. **Send it every compose call.** Pass `handled` as `exclude` on each `compose-bullets` request. This is
+   automatic — the user types only their *new* request ("now add one about mentoring"), never a re-statement of
+   what they already did.
+3. **Don't lose the working set.** Persist `handled` for the session (it survives re-opening the Ask-AI panel
+   within the session); combined with the recent-prompts memory (P409), an adjustment only ever adds the new
+   idea on top of what's already there.
+4. **Result:** refining idea B never brings back idea A. Each new instruction is treated as an addition to the
+   set, not a reset.
+5. **Pre-wording clears on click (don't make them delete it).** The last-prompt text restored into the Ask-AI
+   box on load (P409 `latest`) must **disappear the moment the user clicks/focuses the field** so they can type
+   a fresh request — never make them backspace through the old wording. Implement it as a *suggestion*, not a
+   hard value: show the restored prompt as faint ghost text or a dismissible "restore last" chip; on focus /
+   first click / first keystroke, clear it so typing starts clean. If the user wants it back, they tap the chip
+   (or pick it from the Recent list). The same goes for any example placeholder ("e.g. 'Add a bullet about…'") —
+   it's a hint, so it vanishes on click/typing, never something the user has to erase.
+
+**Acceptance:**
+- After adding/refining one bullet, asking for a different one returns only the new idea — the first is not
+  reintroduced.
+- The user never has to retype or re-list earlier changes to make a new adjustment.
+- Polishing/expanding an existing résumé bullet (via `raw`) still works and isn't wrongly suppressed.
+- Clicking into the Ask-AI box clears the restored/placeholder pre-wording so the user types fresh — they never
+  have to delete it by hand; the previous prompt stays available via the "restore" chip / Recent list.
+
+*(Backend: `compose-bullets` takes `exclude: string[]`; engine `ResumeAssistant.compose_bullets(..., exclude=…)`
+filters handled/duplicate bullets (fuzzy) and instructs the model to draft only for the current request. Pairs
+with P407/P411 — the frontend accumulates the handled set and passes it each call.)*

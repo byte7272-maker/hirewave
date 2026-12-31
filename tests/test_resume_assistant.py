@@ -331,7 +331,7 @@ def test_compose_bullets_drafts_options_and_flags_unevidenced_claims():
     llm.complete = lambda *a, **k: (  # type: ignore
         '[{"text":"Led enterprise AI implementation at scale, driving [X]% gains in team productivity",'
         '"claims":["AI implementation at scale","team productivity ROI"],"rationale":"foregrounds AI"},'
-        '{"text":"Managed IT operations across multiple data centers","claims":["IT operations"],"rationale":"grounded"}]')
+        '{"text":"Standardized IT operations tooling across teams","claims":["IT operations"],"rationale":"grounded"}]')
     out = ResumeAssistant(llm=llm).compose_bullets(
         r, instruction="Add a bullet about AI implementation at scale")
     assert out[0]["text"].startswith("Led enterprise AI")
@@ -362,6 +362,33 @@ def test_compose_bullets_fallback_drafts_from_the_instruction():
 
 def test_compose_bullets_empty_input_returns_nothing():
     assert ResumeAssistant().compose_bullets(_resume("- X")) == []
+
+
+def test_compose_bullets_does_not_reintroduce_an_already_handled_bullet():
+    r = _resume("Experience\n- Managed IT operations\n")
+    llm = _RecordingLLM()
+    # The model (mistakenly) re-proposes the already-added bullet plus a genuinely new one.
+    llm.complete = lambda *a, **k: (  # type: ignore
+        '[{"text":"Led enterprise AI rollout at scale","claims":["AI at scale"],"rationale":"old"},'
+        '{"text":"Mentored 5 junior engineers to promotion","claims":["mentorship"],"rationale":"new"}]')
+    out = ResumeAssistant(llm=llm).compose_bullets(
+        r, instruction="add a bullet about mentoring",
+        exclude=["Led enterprise AI rollout at scale"])  # already added earlier this session
+    texts = [c["text"] for c in out]
+    assert "Led enterprise AI rollout at scale" not in texts   # not reintroduced
+    assert any("Mentored" in t for t in texts)                 # the new idea survives
+
+
+def test_compose_bullets_does_not_restate_an_existing_resume_bullet():
+    r = _resume("Experience\n- Built CI/CD pipelines in Python\n")
+    llm = _RecordingLLM()
+    llm.complete = lambda *a, **k: (  # type: ignore
+        '[{"text":"Built CI/CD pipelines in Python","claims":["CI/CD"],"rationale":"dup"},'
+        '{"text":"Cut cloud spend by [X]% via rightsizing","claims":["FinOps"],"rationale":"new"}]')
+    out = ResumeAssistant(llm=llm).compose_bullets(r, instruction="add a cost-savings bullet")
+    texts = [c["text"] for c in out]
+    assert all("Built CI/CD pipelines" not in t for t in texts)  # existing bullet not restated
+    assert any("Cut cloud spend" in t for t in texts)
 
 
 # --- engine: incorporate user ideas -----------------------------------------

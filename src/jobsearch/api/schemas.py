@@ -1128,6 +1128,9 @@ class ComposeBulletsRequest(BaseModel):
     job_posting_id: str = ""  # optional: tailor the options toward this job
     role: str = ""            # optional target role (when no job_posting_id)
     count: int = 3            # how many candidate bullets to return (1-6)
+    #: Bullets/ideas the user has ALREADY added or dismissed this session — never re-proposed,
+    #: so adjusting one idea won't reintroduce an earlier change (the user needn't repeat them).
+    exclude: list[str] = Field(default_factory=list)
 
 
 class RecentPrompt(BaseModel):

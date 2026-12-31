@@ -1408,7 +1408,7 @@ class ResumeAssistant:
 
     def compose_bullets(
         self, resume: Resume, *, instruction: str = "", raw: str = "",
-        job=None, role: str = "", count: int = 3,
+        job=None, role: str = "", count: int = 3, exclude: Optional[list[str]] = None,
     ) -> list[dict]:
         """Draft candidate résumé bullets from a plain-language ask and/or rough notes, for the
         user to pick from and edit.
@@ -1417,6 +1417,10 @@ class ResumeAssistant:
         that shows my work at the forefront of AI implementation at scale"); ``raw`` is rough idea
         text to polish and expand. Returns up to ``count`` option dicts:
         ``{text, claims, rationale, needs_attestation, unverified_claims}`` — best first.
+
+        ``exclude`` lists bullets/ideas the user has ALREADY added or dismissed this editing
+        session; they are never re-proposed (nor are the résumé's own existing bullets), so making
+        a new adjustment never reintroduces an earlier change and the user needn't repeat the list.
 
         Honest by construction: never fabricates a specific metric, employer, tool, or title (uses a
         ``[bracketed placeholder]`` where a number would strengthen the line), and marks
@@ -1428,6 +1432,33 @@ class ResumeAssistant:
         count = max(1, min(int(count or 3), 6))
         resume_text = (resume.rendered_text or "").strip()
         low_resume = resume_text.lower()
+        exclude = [e.strip() for e in (exclude or []) if (e or "").strip()]
+
+        # Block re-proposing anything already handled this session, or any bullet already on the
+        # résumé, so an adjustment can't resurrect an earlier change (normalized, fuzzy).
+        def _norm(s: str) -> str:
+            return re.sub(r"[^a-z0-9 ]", "", re.sub(r"\s+", " ", (s or "").lower())).strip()
+
+        blocked = {_norm(e) for e in exclude}
+        # In pure "add a new bullet" mode, also avoid restating a bullet the résumé already has.
+        # NOT in polish mode (raw given) — there the user is deliberately expanding an existing
+        # line, so an overlap with it is the point, not a duplicate to suppress.
+        if not raw:
+            for _bl in extract_resume_bullets(resume_text):
+                blocked.add(_norm(_bl["text"]))
+        blocked.discard("")
+
+        def _is_blocked(text: str) -> bool:
+            import difflib
+            nt = _norm(text)
+            if not nt:
+                return True
+            for b in blocked:
+                if nt == b or nt in b or b in nt:
+                    return True
+                if difflib.SequenceMatcher(None, nt, b).ratio() >= 0.85:
+                    return True
+            return False
 
         target = ""
         if job is not None:
@@ -1439,21 +1470,28 @@ class ResumeAssistant:
             ask += f"\nUser's request: {instruction}"
         if raw:
             ask += f"\nRough bullet idea(s) to polish and expand:\n{raw[:1500]}"
+        if exclude:
+            handled = "\n".join(f"- {e}" for e in exclude[:20])
+            ask += ("\n\nALREADY handled this session — do NOT propose, repeat, or restate any of "
+                    f"these (or close rewordings); draft only NEW bullets for the current request:\n{handled}")
 
         try:
             out = self.premium.complete(
                 f"Draft {count} candidate résumé bullet points for the user to choose from, best "
                 "first. Each must be ONE line, start with a strong past-tense action verb, be "
-                "concise and achievement-oriented, and directly reflect the user's request. Where a "
+                "concise and achievement-oriented, and directly reflect ONLY the user's current "
+                "request. Where a "
                 "metric would strengthen it, use a [bracketed placeholder] such as [X]% or [N] — "
                 "NEVER invent a specific number, employer, tool, client, or title that isn't given. "
                 'Return ONLY a JSON array of objects: {"text": str, "claims": [str], "rationale": '
                 "str}, where `claims` lists the skills or accomplishments the bullet asserts."
                 + target +
-                f"\n\nThe user's current résumé (for grounding — don't contradict it):\n{resume_text[:2500]}"
+                f"\n\nThe user's current résumé (for grounding — don't contradict or restate it):\n{resume_text[:2500]}"
                 + ask,
                 system="You are an expert résumé writer. You draft strong, truthful bullet options "
-                       "and never fabricate specific facts or numbers; output only a JSON array.",
+                       "for the CURRENT request only, never re-proposing bullets already on the "
+                       "résumé or already handled, and never fabricating specific facts or numbers; "
+                       "output only a JSON array.",
                 max_tokens=700,
             )
             data = json.loads(_extract_json_array(out))
@@ -1465,7 +1503,7 @@ class ResumeAssistant:
                 if not isinstance(item, dict):
                     continue
                 text = str(item.get("text", "")).strip().lstrip("-*•").strip()
-                if not text or text.lower() in seen:
+                if not text or text.lower() in seen or _is_blocked(text):
                     continue
                 seen.add(text.lower())
                 claims = [str(c).strip() for c in (item.get("claims") or []) if str(c).strip()][:6]
@@ -1491,7 +1529,7 @@ class ResumeAssistant:
             r"bullet\s*(point)?\s*(that|about|showing|which|to)?\s*",
             "", instruction, flags=re.I).strip()
         base = re.split(r"[.\n]", base)[0].strip().rstrip(".")[:200]
-        if not base:
+        if not base or _is_blocked(base):
             return []
         draft = base[0].upper() + base[1:]
         return [{

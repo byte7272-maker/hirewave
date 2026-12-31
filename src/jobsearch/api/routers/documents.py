@@ -1008,7 +1008,7 @@ def compose_resume_bullets(
     job = _require_job(state, body.job_posting_id) if body.job_posting_id else None
     options = state.resume_assistant.compose_bullets(
         resume, instruction=body.instruction, raw=body.raw, job=job,
-        role=body.role, count=body.count,
+        role=body.role, count=body.count, exclude=body.exclude,
     )
     # Flag any number an option introduces that wasn't in the user's own input (possibly invented).
     from jobsearch.models.resume_schema import new_number_flags
