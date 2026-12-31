@@ -94,3 +94,42 @@ def test_speak_respects_instruction_override():
                     json={"text": "Hi there", "instructions": "Speak slowly and calmly."})
     assert r.status_code == 200
     assert _RecordingSpeech.last["instructions"] == "Speak slowly and calmly."
+
+
+# --- voice resolution: never drop to the robotic browser voice over a bad id ----
+def _client_with_openai_catalog():
+    from jobsearch.config import Settings
+    from jobsearch.engines.integration import MockTokenExchanger
+
+    # tts-1 catalog = stock voices (alloy…shimmer); default voice = shimmer.
+    state = AppState(settings=Settings(tts_provider="openai", tts_api_key="k", tts_voice="shimmer"),
+                     exchanger=MockTokenExchanger())
+    state.speech = _RecordingSpeech()
+    return TestClient(create_app(state=state))
+
+
+def test_unsupported_voice_falls_back_to_a_supported_one_not_the_browser():
+    _RecordingSpeech.last = {}
+    client = _client_with_openai_catalog()
+    h = _auth(client, email="voice1@demo.com")
+    # "coral" is a gpt-4o-mini-tts-only voice — unsupported on tts-1. Must NOT be passed
+    # through (that would 502 -> robotic browser voice); resolves to the default "shimmer".
+    r = client.post("/api/v1/narration/speak", headers=h, json={"text": "Hi", "voice": "coral"})
+    assert r.status_code == 200 and r.content == b"AUDIOBYTES"
+    assert _RecordingSpeech.last["voice"] == "shimmer"
+
+
+def test_supported_voice_is_kept_as_is():
+    _RecordingSpeech.last = {}
+    client = _client_with_openai_catalog()
+    h = _auth(client, email="voice2@demo.com")
+    r = client.post("/api/v1/narration/speak", headers=h, json={"text": "Hi", "voice": "nova"})
+    assert r.status_code == 200 and _RecordingSpeech.last["voice"] == "nova"
+
+
+def test_blank_voice_resolves_to_the_default_voice():
+    _RecordingSpeech.last = {}
+    client = _client_with_openai_catalog()
+    h = _auth(client, email="voice3@demo.com")
+    r = client.post("/api/v1/narration/speak", headers=h, json={"text": "Hi"})
+    assert r.status_code == 200 and _RecordingSpeech.last["voice"] == "shimmer"

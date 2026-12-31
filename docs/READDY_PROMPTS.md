@@ -12468,3 +12468,89 @@ if nothing could be placed: `applied: 0`, no version bump, `summary: "Nothing ch
 saves a new ACTIVE version, returns `{resume, applied, skipped, version, summary, outcomes}`. It's the committed
 counterpart to `apply-edits` (preview-only). Supersedes the "apply-edits → /versions" two-step in P408's step 4
 — use this single call instead.)*
+
+---
+
+## P411 — Per-card "Add to résumé", a clear placement picker, reapply after undo, and change focus
+
+**Why:** It's still unclear how to get a chosen bullet onto the résumé *where you want it*. Each result card
+needs its own **Add to résumé** button, a **plain placement picker** (so a bullet never lands in the header by
+mistake), the ability to **reapply after an undo**, and clear **focus/highlight + assistant awareness** when a
+change lands. Backend is ready: per-card commit, an outline for the picker, and an outcomes receipt.
+
+**Per card — one "Add to résumé" button.** On *each* AI bullet result card (from `compose-bullets`), put its own
+**Add to résumé** button. Clicking it commits just that one bullet via
+`POST /api/v1/resumes/{id}/bullets/commit` with a single-item `suggestions` array (see P410). Don't batch-only —
+each card acts on its own so the user adds them one at a time, deliberately.
+
+**Placement picker (fix "where do you want it").** Before committing an **add**, show a small picker on the card:
+`GET /api/v1/resumes/{id}/outline` → `{ sections: [ { heading, bullets: [ { line, text } ] } ] }`.
+- **Section** dropdown = the `heading`s (e.g. Experience, Skills). **Never default to the header/summary** —
+  default to the first section that has bullets (typically Experience).
+- **Position** = "Top of {section}", "End of {section}", or "After: {bullet}" — the "After" list is that
+  section's `bullets` (label `text`, value `line`).
+- Map the choice to the commit body: `{action:"add", section:<heading>, at:"top"|"bottom"}` or
+  `{action:"add", section:<heading>, anchor:<chosen bullet line>, after:<bullet text>}`. For a **replace**,
+  use `{action:"reword", before:<existing line>, after:<new text>}` (from `match-bullets`).
+
+**Reapply after undo (the gap you hit).** Keep the result cards on screen **after** a bullet is added, and keep
+them after an **Undo** — do not clear them. Each card stays actionable: if a bullet went to the wrong place,
+Undo, then change the placement picker and press **Add to résumé** again to drop it where it belongs. (Re-fetch
+`compose-bullets` is not needed — the cards persist in view; the prompt that made them is also restorable via
+P409.) After an Undo, re-run `GET /outline` so the picker reflects the reverted résumé.
+
+**Focus, highlight & assistant awareness when a change lands.** On a successful commit:
+- Swap in `response.resume` and **scroll the preview to the new/changed line and highlight it** (brief flash +
+  a lingering left-border accent) so the user sees exactly what changed and where.
+- Show `response.summary` ("Updated your résumé — added 1 bullet. Saved as version 5.") as a toast, and flash
+  the new `version` in the switcher.
+- **Make the assistant aware:** the commit already logs activity, so after it lands have the assistant announce
+  the change (speak/caption `summary`) rather than staying silent — "Added your AI-implementation bullet to
+  Experience, right after 'Managed billing.' Saved as version 5." Keep it to one line; see P412 for tone/etiquette.
+
+**Acceptance:**
+- Every result card has its own **Add to résumé** button that commits that bullet.
+- A placement picker (section + position/after-bullet) is shown and honored; nothing defaults to the header.
+- After Undo, the cards remain and the bullet can be re-added to a different place.
+- The changed line is scrolled-to and highlighted, a summary toast + version appear, and the assistant
+  announces what changed.
+
+*(Backend: `GET /api/v1/resumes/{id}/outline` → sections+bullets for the picker (each bullet's `line` is the
+exact `anchor`/`before`); `POST /bullets/commit` applies+saves one (or more) and returns `{resume, version,
+summary, outcomes}`; `match-bullets` supplies Add/Replace. No re-compose needed to reapply.)*
+
+---
+
+## P412 — Assistant etiquette: stop asking "need a hand?" on every click; announce changes instead
+
+**Why:** The assistant currently asks "Do you need a hand?" (or similar) on almost every button press. That's
+noise. It should **announce what changed and offer genuinely useful help in context** — not pose a reflexive
+yes/no on every click.
+
+**Backend change (already done):** `POST /api/v1/assistant/observe {action,label}` no longer returns a generic
+`"Want a hand with it?"` offer for an unrecognized action. It now returns **announce-only** —
+`{ action, reply }` (e.g. `reply: "You opened the Cover Letter editor."`) with **no `offer`**. Known, curated
+actions still return a tailored line **and** a useful next-step `offer` where one genuinely helps (e.g. after
+refreshing matches) — those are the only places a yes/no is posed.
+
+**Frontend behavior:**
+1. **Announce, don't interrogate.** When you report a user action to `/assistant/observe`, speak/caption the
+   returned `reply` (a brief announcement) and **only render Yes/No chips when the response includes an
+   `offer`**. If there's no `offer`, say the line (or stay quietly idle) — never append your own "need a hand?".
+2. **Don't fire on every click.** Only report meaningful navigations/state changes (opened a page, switched a
+   tab, applied an edit) — not every incidental button. Debounce repeats so the same announcement doesn't
+   stack.
+3. **Announce page changes + useful info.** On a real page/route change, a one-line announcement of where the
+   user now is and what they can do here is welcome ("This is your Campaigns page — you've got 2 running.").
+   Keep it to one line, then be quiet until there's something worth saying.
+4. **Offers must be useful and sparse.** Surface an assistance offer only when the backend provides one, or when
+   there's a concrete, high-value next step for the current context — not as a default coda to every action.
+
+**Acceptance:**
+- Pressing ordinary buttons no longer triggers a "need a hand?" prompt.
+- The assistant still announces page/route changes and meaningful edits in one line.
+- Yes/No help chips appear only when the backend returns an `offer` (curated next step), not on every action.
+
+*(Backend: `observe_action` fallback is announce-only now — `{action, reply}` with no reflexive offer; curated
+`ACTION_ACKS` still carry a `next` offer where useful. Frontend should gate Yes/No chips on `offer` presence and
+report only meaningful actions.)*

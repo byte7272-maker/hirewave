@@ -50,6 +50,25 @@ def _profile(state: StateDep, user_id: str) -> UserProfile:
     return prof
 
 
+def _resolve_voice(state: StateDep, requested: str) -> str:
+    """Pick a voice the ACTIVE TTS model actually supports.
+
+    The client may ask for a voice that isn't available on the configured model — e.g. an
+    expressive ``gpt-4o-mini-tts`` voice (coral/sage/…) while the server runs ``tts-1``, or a
+    blank/stale id. Passing an unsupported id makes the provider reject the call, which drops
+    the client to the robotic browser voice. So map an unsupported request onto a supported
+    voice (the configured default, else the first catalog voice) and keep the AI voice."""
+    catalog = voice_catalog(state.settings)
+    ids = [v["id"] for v in catalog]
+    if not ids:
+        return requested  # no server catalog (e.g. elevenlabs single-voice/http) — pass through
+    want = (requested or "").strip()
+    if want in ids:
+        return want
+    default = (state.settings.tts_voice or "").strip()
+    return default if default in ids else ids[0]
+
+
 @router.get("/prefs", response_model=NarrationPrefs)
 def get_prefs(user: CurrentUser, state: StateDep) -> NarrationPrefs:
     """The user's read-aloud preferences. Auto-play is OFF by default -- summaries
@@ -116,7 +135,10 @@ def speak(body: TtsRequest, user: CurrentUser, state: StateDep) -> Response:
             status.HTTP_501_NOT_IMPLEMENTED, "no neural-voice source configured"
         )
     instructions = (body.instructions or "").strip() or _FRIENDLY_TTS
-    audio = state.speech.synthesize(text, voice=body.voice, instructions=instructions)
+    # Resolve to a voice the active model supports so an unsupported/stale id can't drop the
+    # client to the robotic browser voice (it would otherwise 502 here).
+    voice = _resolve_voice(state, body.voice)
+    audio = state.speech.synthesize(text, voice=voice, instructions=instructions)
     if audio is None:
         detail = "voice source did not return audio"
         err = getattr(state.speech, "last_error", "")

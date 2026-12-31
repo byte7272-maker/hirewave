@@ -209,9 +209,11 @@ def test_observe_action_known_and_alias_and_fallback():
     assert "refreshing your matches" in r["reply"].lower() and r["offer"]
     # Loose name mapped via alias.
     assert caps.observe_action("design")["action"] == "open_design"
-    # Unknown action → graceful generic acknowledgement from the label, never silent.
+    # Unknown action → graceful ANNOUNCE from the label, never silent — but NOT a reflexive
+    # "Want a hand with it?" offer on every button (that was the nag we removed).
     fb = caps.observe_action("frobnicate", label="the Frobnicator")
     assert "frobnicator" in fb["reply"].lower() and fb["reply"]
+    assert "offer" not in fb and "hand" not in fb["reply"].lower()
 
 
 def test_manifest_advertises_observe_and_behavior():

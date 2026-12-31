@@ -942,6 +942,26 @@ class ApplyEditsResult(BaseModel):
     outcomes: list[EditOutcome] = Field(default_factory=list)  # per-edit, in order applied
 
 
+class OutlineBullet(BaseModel):
+    """One existing bullet, for a placement picker. ``line`` is the exact text to pass as an
+    add's ``anchor`` (insert after it) or a reword's ``before``; ``text`` is for display."""
+
+    line: str
+    text: str
+
+
+class OutlineSection(BaseModel):
+    heading: str                 # section name to pass as an edit's ``section`` ("" = preamble)
+    bullets: list[OutlineBullet] = Field(default_factory=list)
+
+
+class ResumeOutlineResponse(BaseModel):
+    """The résumé's sections and their current bullets, so the editor can offer a clear
+    "where should this go?" picker (section + which bullet to place it after)."""
+
+    sections: list[OutlineSection] = Field(default_factory=list)
+
+
 class CommitBulletsRequest(BaseModel):
     """Insert the user's approved bullet(s) into the résumé AND save them in one step — the
     single "add this to my résumé" action after the pick/place/confirm flow. Each suggestion

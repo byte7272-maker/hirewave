@@ -50,8 +50,11 @@ from jobsearch.api.schemas import (
     ComposeBulletsResponse,
     EditOutcome,
     EditSuggestion,
+    OutlineBullet,
+    OutlineSection,
     RecentPrompt,
     RecentPromptsResponse,
+    ResumeOutlineResponse,
     MatchBulletsRequest,
     MatchBulletsResponse,
     ReplaceRequest,
@@ -1014,6 +1017,34 @@ def compose_resume_bullets(
     flags = new_number_flags(source, [(f"option[{i}]", o["text"]) for i, o in enumerate(options)])
     return ComposeBulletsResponse(
         candidates=[CandidateBullet(**o) for o in options], flagged_metrics=flags)
+
+
+@router.get("/resumes/{resume_id}/outline", response_model=ResumeOutlineResponse)
+def resume_outline(
+    resume_id: str, user: CurrentUser, state: StateDep
+) -> ResumeOutlineResponse:
+    """The résumé's sections and their current bullets — powers a clear "where should this
+    bullet go?" picker (choose a section, and which existing bullet to place it after). Each
+    bullet's ``line`` is exactly what to pass as an add's ``anchor`` / a reword's ``before``."""
+    from jobsearch.engines.resume_assistant import _RES_BULLET_RE, _strip_inline_md
+
+    resume = get_resume(resume_id, user, state)
+    sections: list[OutlineSection] = []
+    current: Optional[OutlineSection] = None
+    for ln in (resume.rendered_text or "").split("\n"):
+        if _is_heading(ln):
+            current = OutlineSection(heading=ln.lstrip("#").strip(), bullets=[])
+            sections.append(current)
+            continue
+        if _RES_BULLET_RE.match(ln):
+            plain = _strip_inline_md(ln)
+            if not plain:
+                continue
+            if current is None:  # bullets before any heading -> a leading "" section
+                current = OutlineSection(heading="", bullets=[])
+                sections.append(current)
+            current.bullets.append(OutlineBullet(line=ln.rstrip(), text=plain))
+    return ResumeOutlineResponse(sections=sections)
 
 
 @router.get("/resumes/prompts/recent", response_model=RecentPromptsResponse)

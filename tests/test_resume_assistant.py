@@ -508,6 +508,20 @@ def test_api_commit_bullets_rejects_empty_and_does_not_save_a_no_op():
     assert b["version"] == base_v and "Nothing changed" in b["summary"]
 
 
+def test_api_resume_outline_lists_sections_and_bullets_for_placement():
+    client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
+    h = _auth(client, "outline@demo.com")
+    rid = _upload(client, h, "## Experience\n- Managed billing\n- Did stuff\n## Skills\n- Python\n")["id"]
+    r = client.get(f"/api/v1/resumes/{rid}/outline", headers=h)
+    assert r.status_code == 200, r.text
+    secs = {s["heading"]: [b["text"] for b in s["bullets"]] for s in r.json()["sections"]}
+    assert secs["Experience"] == ["Managed billing", "Did stuff"]
+    assert secs["Skills"] == ["Python"]
+    # Each bullet's `line` is the exact anchor to send back to commit/apply-edits.
+    exp = next(s for s in r.json()["sections"] if s["heading"] == "Experience")
+    assert exp["bullets"][0]["line"] == "- Managed billing"
+
+
 def test_api_strengthen_general_and_role():
     client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
     h = _auth(client)

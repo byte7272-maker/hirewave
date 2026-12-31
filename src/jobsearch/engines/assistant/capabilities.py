@@ -472,11 +472,13 @@ def observe_action(action: str, label: str = "") -> dict[str, Any]:
                 offer["on_yes"] = dict(spec["on_yes"])
             out["offer"] = offer
         return out
-    # Graceful fallback: name what they did from the control's own label, never go silent.
+    # Graceful fallback: ANNOUNCE what they did from the control's own label, never go
+    # silent — but do NOT tack on a reflexive "Want a hand with it?" on every button. The
+    # assistant stays aware and narrates the change; a next-step offer is only made for
+    # known actions where one is genuinely useful (ACTION_ACKS "next"), not for every click.
     nice = (label or action or "that").strip()
     return {"action": key or "unknown",
-            "reply": f"You opened {nice}." if nice else "Got it.",
-            "offer": {"prompt": "Want a hand with it?", "yes": "Yes", "no": "No thanks"}}
+            "reply": f"You opened {nice}." if nice else "Got it."}
 
 #: Scripted interim narration for multi-step assistant flows, so the spoken lines are
 #: defined centrally (not authored per client) and the assistant never goes silent
