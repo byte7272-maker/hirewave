@@ -48,6 +48,7 @@ from jobsearch.api.schemas import (
     CommitBulletsResult,
     ComposeBulletsRequest,
     ComposeBulletsResponse,
+    ComposeIntent,
     EditOutcome,
     EditSuggestion,
     OutlineBullet,
@@ -55,6 +56,8 @@ from jobsearch.api.schemas import (
     RecentPrompt,
     RecentPromptsResponse,
     ResumeOutlineResponse,
+    RevertSectionRequest,
+    RevertSectionResult,
     MatchBulletsRequest,
     MatchBulletsResponse,
     ReplaceRequest,
@@ -806,6 +809,30 @@ def _is_heading(ln: str) -> bool:
     return t.startswith("#") or (len(t) <= 40 and t == t.upper() and bool(re.search(r"[A-Z]", t)))
 
 
+def _section_block(text: str, name: str) -> Optional[tuple[int, int, str]]:
+    """Locate the section whose heading matches ``name`` (fuzzy). Returns
+    ``(start_line, end_line_exclusive, block_text)`` covering the heading line through the line
+    before the next heading (or EOF), or None if no heading matches. ``block_text`` keeps the
+    section's own text so it can be swapped wholesale."""
+    import difflib
+
+    want = re.sub(r"[^a-z0-9 ]", "", (name or "").lower()).strip()
+    if not want:
+        return None
+    lines = text.split("\n")
+    heads = [i for i, ln in enumerate(lines) if _is_heading(ln)]
+    for idx, i in enumerate(heads):
+        htext = re.sub(r"[^a-z0-9 ]", "", lines[i].lstrip("#").lower()).strip()
+        if not htext:
+            continue
+        hit = (want == htext or want in htext or htext in want
+               or difflib.SequenceMatcher(None, want, htext).ratio() >= 0.8)
+        if hit:
+            end = heads[idx + 1] if idx + 1 < len(heads) else len(lines)
+            return (i, end, "\n".join(lines[i:end]))
+    return None
+
+
 def _apply_edit(text: str, s: EditSuggestion) -> tuple[str, bool, str]:
     """Apply one approved edit to the résumé text. Returns (new_text, applied, detail)
     where ``detail`` plainly says what happened, so the UI can confirm it to the user."""
@@ -952,6 +979,76 @@ def commit_resume_bullets(
         summary=_commit_summary(outcomes, graded.active_version or 1), outcomes=outcomes)
 
 
+@router.post("/resumes/{resume_id}/revert-section", response_model=RevertSectionResult)
+def revert_resume_section(
+    resume_id: str, body: RevertSectionRequest, user: CurrentUser, state: StateDep
+) -> RevertSectionResult:
+    """Restore ONE section's wording to an earlier version and leave the rest of the résumé
+    exactly as-is — so a single bad change (e.g. a bullet mistakenly put under "IT Leader")
+    can be undone without losing other, good changes made since. This is the targeted
+    alternative to whole-document Undo / version-switch, which would also drop the good ones.
+
+    ``from_version`` picks the version to restore the section from; ``0`` (default) uses the
+    wording the section had *before its most recent change* — i.e. the most recent earlier
+    version whose text for this section differs from now."""
+    name = (body.section or "").strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "name the section to restore")
+    resume = get_resume(resume_id, user, state)
+    cur_text = resume.rendered_text or ""
+    cur = _section_block(cur_text, name)
+    if cur is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f'couldn\'t find a "{name}" section in the résumé')
+    cur_start, cur_end, cur_block = cur
+
+    # Pick the source version + its block for this section.
+    earlier = sorted((v for v in resume.versions if v.version != (resume.active_version or 0)),
+                     key=lambda v: v.version, reverse=True)
+    chosen = None
+    if body.from_version:
+        ver = next((v for v in resume.versions if v.version == body.from_version), None)
+        blk = _section_block(ver.content or "", name) if ver else None
+        if blk is not None:
+            chosen = (ver.version, blk[2])
+    else:
+        for ver in earlier:  # most recent earlier version whose section wording differs
+            blk = _section_block(ver.content or "", name)
+            if blk is not None and blk[2].strip() != cur_block.strip():
+                chosen = (ver.version, blk[2])
+                break
+    if chosen is None:
+        return RevertSectionResult(
+            resume=ensure_resume_grade(state, resume), version=resume.active_version or 1,
+            reverted=False, from_version=0,
+            summary=f'No earlier wording to restore for the "{name}" section.')
+
+    src_version, src_block = chosen
+    if src_block.strip() == cur_block.strip():
+        return RevertSectionResult(
+            resume=ensure_resume_grade(state, resume), version=resume.active_version or 1,
+            reverted=False, from_version=src_version,
+            summary=f'The "{name}" section already matches that version — nothing to change.')
+
+    lines = cur_text.split("\n")
+    new_text = "\n".join(lines[:cur_start] + src_block.split("\n") + lines[cur_end:])
+    _add_version(resume, text_attr="rendered_text", new_content=new_text,
+                 label=f"Restore {name}", source="revision",
+                 instruction=f'Restored the "{name}" section to version {src_version}',
+                 job=None, state=state, content_html="")
+    resume.quality_score = None
+    resume.quality_grade = ""
+    state.resumes.add(resume)
+    state.log_activity(
+        user.id, "versioned", "resume", subject_id=resume.id,
+        subject_label=_resume_label(resume), detail=f"restored {name}")
+    graded = ensure_resume_grade(state, resume)
+    return RevertSectionResult(
+        resume=graded, version=graded.active_version or 1, reverted=True,
+        from_version=src_version,
+        summary=f'Restored the "{name}" section to its earlier wording. Saved as version {graded.active_version}.')
+
+
 @router.post("/resumes/{resume_id}/match-bullets", response_model=MatchBulletsResponse)
 def match_resume_bullets(
     resume_id: str, body: MatchBulletsRequest, user: CurrentUser, state: StateDep
@@ -1002,6 +1099,20 @@ def compose_resume_bullets(
     state.prompt_history.record(
         user_id=user.id, context="compose_bullets",
         text=(body.instruction or body.raw or ""))
+    # A revert/undo/remove ask is NOT a bullet to draft — don't force-fit it. Say what it is so
+    # the client can route it (e.g. to revert-section) instead of fabricating a bullet. Only
+    # when there are no raw idea notes (raw => the user is clearly giving bullet material).
+    if (body.instruction or "").strip() and not (body.raw or "").strip():
+        intent = state.resume_assistant.compose_bullets_intent(body.instruction)
+        if intent["kind"] != "compose":
+            where = f' the "{intent["section"]}" section' if intent.get("section") else " that"
+            msg = (f"This looks like a request to restore{where} to earlier wording, not a new "
+                   "bullet — use Undo or restore that section instead."
+                   if intent["kind"] == "revert" else
+                   f"This looks like a request to remove{where}, not add a new bullet — "
+                   "delete that line instead.")
+            return ComposeBulletsResponse(candidates=[], intent=ComposeIntent(
+                kind=intent["kind"], section=intent.get("section", ""), message=msg))
     plan_limits.consume_ai_edit(state, user)
     plan_limits.enforce_ai_input(state, user, f"{body.instruction}\n{body.raw}")
     resume = get_resume(resume_id, user, state)

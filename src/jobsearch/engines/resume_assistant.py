@@ -1406,6 +1406,30 @@ class ResumeAssistant:
                 return alts[:count]
         return [span]
 
+    def compose_bullets_intent(self, instruction: str) -> dict:
+        """Classify what an Ask-AI instruction actually wants, so a NON-bullet ask isn't
+        force-fit into a composed bullet. Returns ``{kind, section}`` where ``kind`` is
+        ``compose`` (draft a bullet — the default), ``revert`` (restore/undo prior wording),
+        or ``remove`` (delete something). ``section`` is the target the user named, if any
+        ("restore the wording under IT Leader …" -> "IT Leader"). Deterministic."""
+        text = (instruction or "").strip()
+        low = text.lower()
+        kind = "compose"
+        if re.search(r"\b(restore|revert|undo|roll\s*back|put\s+(it\s+)?back|"
+                     r"change(?:d)?\s+(?:it\s+)?back|go\s+back|set\s+(?:it\s+)?back|"
+                     r"previous\s+wording|original\s+wording|back\s+to\s+(?:the\s+)?"
+                     r"(?:previous|original|old))\b", low):
+            kind = "revert"
+        elif re.search(r"\b(remove|delete|take\s+out|get\s+rid\s+of|strike\s+out)\b", low):
+            kind = "remove"
+        section = ""
+        m = re.search(r"\b(?:under|in|for|to|from)\s+(?:the\s+)?"
+                      r"([A-Za-z][\w&/ ]{1,40}?)"
+                      r"(?=\s+(?:section|heading|statement|to|back|and|again)\b|[,.]|$)", text)
+        if m:
+            section = m.group(1).strip(" .,:-")
+        return {"kind": kind, "section": section}
+
     def compose_bullets(
         self, resume: Resume, *, instruction: str = "", raw: str = "",
         job=None, role: str = "", count: int = 3, exclude: Optional[list[str]] = None,

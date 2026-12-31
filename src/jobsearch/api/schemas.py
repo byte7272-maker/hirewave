@@ -1160,12 +1160,42 @@ class CandidateBullet(BaseModel):
     unverified_claims: list[str] = Field(default_factory=list)  # which claims to confirm are true
 
 
+class ComposeIntent(BaseModel):
+    """When the Ask-AI instruction isn't a request to draft a bullet, say what it actually is
+    so the UI can route it instead of fabricating a bullet."""
+
+    kind: str                    # "revert" | "remove" | "compose"
+    section: str = ""            # the section/target the user named, if any ("IT Leader")
+    message: str = ""            # a plain explanation + what to do instead
+
+
 class ComposeBulletsResponse(BaseModel):
     """Candidate bullets to choose from, best first. Any number in an option that wasn't in the
-    user's input is flagged (confirm it's real, or keep the [placeholder])."""
+    user's input is flagged (confirm it's real, or keep the [placeholder]).
+
+    When the instruction was NOT a bullet ask (e.g. "restore the wording under IT Leader"),
+    ``candidates`` is empty and ``intent`` explains what the user actually asked for, so the
+    client routes it (e.g. to revert-section) instead of making a bullet out of it."""
 
     candidates: list[CandidateBullet] = Field(default_factory=list)
     flagged_metrics: list[FlaggedMetric] = Field(default_factory=list)
+    intent: Optional[ComposeIntent] = None
+
+
+class RevertSectionRequest(BaseModel):
+    """Restore ONE section's wording to an earlier version, leaving the rest of the résumé
+    as-is — so a single bad change can be undone without losing other, good changes."""
+
+    section: str                 # the section to restore ("IT Leader", "Summary", …)
+    from_version: int = 0        # which version to restore it from; 0 = the wording before its last change
+
+
+class RevertSectionResult(BaseModel):
+    resume: Resume
+    version: int                 # the new active version number
+    reverted: bool               # whether a change was actually made
+    summary: str                 # plain: 'Restored the "IT Leader" section. Saved as version 7.'
+    from_version: int = 0        # the version the wording was taken from
 
 
 class RecordViewRequest(BaseModel):

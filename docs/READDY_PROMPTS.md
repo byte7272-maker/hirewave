@@ -12606,3 +12606,61 @@ résumé. (Polish mode — when `raw` is sent — still lets you expand an exist
 *(Backend: `compose-bullets` takes `exclude: string[]`; engine `ResumeAssistant.compose_bullets(..., exclude=…)`
 filters handled/duplicate bullets (fuzzy) and instructs the model to draft only for the current request. Pairs
 with P407/P411 — the frontend accumulates the handled set and passes it each call.)*
+
+---
+
+## P414 — The Ask-AI box must understand "revert/undo", not force every ask into a bullet; + restore one section
+
+**Why:** A user typed *"restore the wording under IT Leader to its previous wording, leave the rest as-is"* and
+the box **made a bullet out of it** — it didn't recognize a different KIND of ask. Also: whole-document Undo was
+out of focus / didn't work, and even when found it would drop a *good* later change. We now (a) detect non-bullet
+asks and (b) can restore ONE section without losing other changes.
+
+**1) Intent detection on the Ask-AI box (don't fabricate a bullet).** `POST /resumes/{id}/compose-bullets` now
+classifies the instruction. If it's a **revert/undo** or **remove** ask (not a bullet), it returns **no
+candidates** and an `intent` object instead of inventing a bullet:
+```jsonc
+// request: { "instruction": "restore the wording under IT Leader to its previous wording, leave the rest as-is" }
+// response:
+{ "candidates": [],
+  "intent": { "kind": "revert", "section": "IT Leader",
+              "message": "This looks like a request to restore the \"IT Leader\" section to earlier wording, not a new bullet — use Undo or restore that section instead." } }
+```
+When `intent` is present, **do not render bullet cards.** Show the `message` and offer the matching action:
+- `kind:"revert"` → a **"Restore {section}"** button that calls the revert endpoint below (prefill `section`
+  from `intent.section`).
+- `kind:"remove"` → point them to delete that line (select it + Remove), or run an `apply-edits`
+  `{action:"remove", before:…}`.
+(When `intent` is absent, behave exactly as today — render the candidate bullets.)
+
+**2) Restore one section without losing other changes.** `POST /api/v1/resumes/{id}/revert-section`
+```jsonc
+// request
+{ "section": "IT Leader",      // the section to restore (from intent.section, or a picker)
+  "from_version": 0 }          // 0 = the wording it had BEFORE its last change; or a specific version
+// response
+{ "resume": { /* updated, new ACTIVE version */ },
+  "version": 7, "reverted": true, "from_version": 1,
+  "summary": "Restored the \"IT Leader\" section to its earlier wording. Saved as version 7." }
+```
+This rewrites **only that section** and saves a new active version — **every other change stays**, so the good
+bullet the user added elsewhere is kept. (`reverted:false` with a plain `summary` when there's nothing earlier
+to restore or it already matches.) On success, swap in `response.resume`, toast the `summary`, and
+scroll/highlight the restored section (per P411).
+
+**3) Make Undo reliable + reachable.** The whole-document Undo in the edit bar must be **always visible and
+in-focus** (not scrolled off / behind an overlay) and must actually revert the last version
+(`POST /resumes/{id}/versions/{version}/activate` to the prior version, or your version switch). But note Undo is
+**whole-document** — for "keep this change, drop that one," prefer **Restore {section}** (above), and say so in
+the UI ("Undo reverts the last change to the whole résumé — to undo just one section, use Restore.").
+
+**Acceptance:**
+- Typing a revert/undo request no longer produces a bullet — the box recognizes it and offers **Restore
+  {section}** (or a remove action), using `intent`.
+- Restoring a section brings back its earlier wording while **keeping** other changes made since.
+- The edit-bar Undo is visible, focusable, and works; the UI explains Undo is whole-document vs. per-section
+  Restore.
+
+*(Backend: `compose-bullets` returns `intent {kind, section, message}` for revert/remove asks (no fabricated
+bullet); `POST /resumes/{id}/revert-section {section, from_version}` restores one section and saves a new active
+version, leaving the rest as-is. Engine `compose_bullets_intent` + `_section_block`.)*

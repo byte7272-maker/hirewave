@@ -364,6 +364,16 @@ def test_compose_bullets_empty_input_returns_nothing():
     assert ResumeAssistant().compose_bullets(_resume("- X")) == []
 
 
+def test_compose_intent_detects_a_revert_ask_and_its_section():
+    i = ResumeAssistant().compose_bullets_intent(
+        "restore the wording under IT Leader to its previous wording. leave the rest as-is")
+    assert i["kind"] == "revert" and i["section"].lower() == "it leader"
+    # plain bullet asks stay "compose"
+    assert ResumeAssistant().compose_bullets_intent("add a bullet about mentoring")["kind"] == "compose"
+    # a delete/remove ask is its own kind, not a bullet
+    assert ResumeAssistant().compose_bullets_intent("remove the line about cold calling")["kind"] == "remove"
+
+
 def test_compose_bullets_does_not_reintroduce_an_already_handled_bullet():
     r = _resume("Experience\n- Managed IT operations\n")
     llm = _RecordingLLM()
@@ -533,6 +543,41 @@ def test_api_commit_bullets_rejects_empty_and_does_not_save_a_no_op():
     b = r.json()
     assert r.status_code == 200 and b["applied"] == 0 and b["skipped"] == 1
     assert b["version"] == base_v and "Nothing changed" in b["summary"]
+
+
+def test_api_compose_bullets_routes_a_revert_ask_instead_of_making_a_bullet():
+    client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
+    h = _auth(client, "intent@demo.com")
+    rid = _upload(client, h, "## IT Leader\nSeasoned IT leader.\n## Experience\n- Managed billing\n")["id"]
+    r = client.post(f"/api/v1/resumes/{rid}/compose-bullets", headers=h, json={
+        "instruction": "restore the wording under IT Leader to its previous wording, leave the rest as-is"})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["candidates"] == []                      # did NOT fabricate a bullet
+    assert b["intent"] and b["intent"]["kind"] == "revert"
+    assert b["intent"]["section"].lower() == "it leader"
+
+
+def test_api_revert_section_keeps_other_changes():
+    client = TestClient(create_app(state=AppState(exchanger=MockTokenExchanger())))
+    h = _auth(client, "revert@demo.com")
+    rid = _upload(client, h,
+                  "## IT Leader\nSeasoned IT leader.\n## Experience\n- Managed billing\n")["id"]
+    # Change 1 (bad): put a bullet under the IT Leader header.
+    client.post(f"/api/v1/resumes/{rid}/bullets/commit", headers=h, json={"suggestions": [
+        {"action": "add", "section": "IT Leader", "after": "Oops a stray bullet"}]})
+    # Change 2 (good): add a bullet under Experience — this must survive the revert.
+    client.post(f"/api/v1/resumes/{rid}/bullets/commit", headers=h, json={"suggestions": [
+        {"action": "add", "section": "Experience", "after": "Led the cloud migration"}]})
+    # Revert ONLY the IT Leader section to its earlier wording.
+    r = client.post(f"/api/v1/resumes/{rid}/revert-section", headers=h, json={"section": "IT Leader"})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["reverted"] is True
+    text = b["resume"]["rendered_text"]
+    assert "Oops a stray bullet" not in text          # the bad change is gone
+    assert "Led the cloud migration" in text          # the good change is kept
+    assert "Seasoned IT leader." in text              # original IT Leader wording restored
 
 
 def test_api_resume_outline_lists_sections_and_bullets_for_placement():
