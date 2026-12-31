@@ -352,6 +352,27 @@ def test_compose_bullets_polish_mode_keeps_evidenced_lines_unflagged():
     assert out and out[0]["needs_attestation"] is False and out[0]["unverified_claims"] == []
 
 
+def test_bullet_subject_strips_meta_framing_to_the_topic():
+    from jobsearch.engines.resume_assistant import _bullet_subject
+
+    assert (_bullet_subject(
+        "one of the bullets need to mention 24x7 Data Centers and NOC coordination for incident response")
+        == "24x7 Data Centers and NOC coordination for incident response")
+    assert _bullet_subject("please add a bullet that highlights cloud migration").lower() == "cloud migration"
+    assert _bullet_subject("make sure a bullet covers team leadership").lower() == "team leadership"
+
+
+def test_compose_bullets_fallback_does_not_echo_the_meta_instruction():
+    # No usable LLM -> deterministic draft must be ABOUT the topic, not a literal echo.
+    out = ResumeAssistant().compose_bullets(
+        _resume("- X"),
+        instruction="one of the bullets need to mention 24x7 Data Centers and NOC coordination for incident response")
+    assert len(out) == 1
+    t = out[0]["text"]
+    assert t.startswith("24x7 Data Centers")             # the subject, cleaned up
+    assert "one of the bullets" not in t.lower() and "need to mention" not in t.lower()
+
+
 def test_compose_bullets_fallback_drafts_from_the_instruction():
     # No usable LLM JSON → deterministic draft from the ask (strips the "add a bullet that" lead).
     out = ResumeAssistant().compose_bullets(

@@ -12664,3 +12664,60 @@ the UI ("Undo reverts the last change to the whole résumé — to undo just one
 *(Backend: `compose-bullets` returns `intent {kind, section, message}` for revert/remove asks (no fabricated
 bullet); `POST /resumes/{id}/revert-section {section, from_version}` restores one section and saves a new active
 version, leaving the rest as-is. Engine `compose_bullets_intent` + `_section_block`.)*
+
+---
+
+## P415 — Bullet requests must be interpreted, not echoed verbatim
+
+**Why:** A user typed *"one of the bullets need to mention 24x7 Data Centers and NOC coordination for incident
+response"* and the AI produced a bullet whose text was that whole sentence — it took the meta-instruction
+literally instead of extracting the subject ("24x7 Data Centers and NOC coordination for incident response") and
+writing a bullet about it.
+
+**Backend change (done):** `compose-bullets` now interprets meta-framing instead of echoing it.
+- The model is explicitly told the request may be phrased as a meta-instruction ("one of the bullets should
+  mention X", "make sure a bullet covers Y") and must **extract the subject and write the bullet about it, never
+  echoing framing** like "one of the bullets", "should mention", "make sure", "I want a bullet".
+- The deterministic fallback (used when the model is unavailable) now strips those lead-ins too, so even offline
+  the draft is about the subject — e.g. the example above drafts from *"24x7 Data Centers and NOC coordination
+  for incident response"*, not the literal command.
+
+**Frontend:** nothing new to call — this is behavior inside `compose-bullets`. Just make sure the Ask-AI box's
+placeholder/help text nudges natural phrasing ("Describe what a bullet should show — e.g. '24x7 data centers and
+NOC coordination for incident response'"), and if a returned candidate still looks like it echoed the command
+(rare), the user can edit it on the card before adding (P411).
+
+**Acceptance:**
+- "one of the bullets need to mention X" produces bullet options **about X**, never a bullet whose text is the
+  instruction sentence.
+- Works both with the model and in the deterministic fallback.
+
+*(Backend only: stronger anti-echo guidance in the `compose_bullets` prompt + a meta-lead-in stripper
+(`_bullet_subject`) in the deterministic fallback. No API shape change.)*
+
+---
+
+### P415b — Make saving a direct edit easy (sticky Save, no scroll hunt)
+
+**Why:** After editing the résumé directly, the **Save** button is hard to reach — it's off-screen and takes
+scrolling through multiple nested frames to find. Saving an edit must be effortless and always within reach.
+
+**Frontend:**
+1. **Sticky, always-visible Save.** Pin the primary **Save** action to a fixed toolbar/footer of the editor
+   (top edit bar and/or a bottom action bar) so it stays on screen while editing — never buried at the end of a
+   scrolling panel. It must be reachable without scrolling the document or any inner frame.
+2. **One scroll context, not nested frames.** The editor shouldn't require scrolling *within* an inner frame to
+   reach controls. Keep the edit surface in one scroll container with the action bar fixed outside it; if an
+   embedded editor adds its own scrollbar, lift the Save/Cancel controls out to the fixed bar.
+3. **Save state is obvious.** Show unsaved-changes state on the sticky bar ("Unsaved changes • Save"), enable
+   Save only when there are changes, and confirm with a brief toast ("Saved — version N") on success. Wire it to
+   the normal save path (`POST /resumes/{id}/versions`), consistent with the commit/outcome flow (P410/P411).
+4. **Keyboard + reachability.** Support **Ctrl/Cmd-S** to save the current edit, and keep the Save control
+   focusable/tab-reachable. Guard against losing edits: if the user navigates away with unsaved changes, prompt.
+
+**Acceptance:**
+- The Save button is visible and reachable at all times while editing — no scrolling through nested frames.
+- Unsaved vs saved state is clear; Save (and Ctrl/Cmd-S) commits the edit and confirms it.
+
+*(Frontend only — editor layout + a sticky save bar wired to the existing `/resumes/{id}/versions` save. No
+backend change.)*

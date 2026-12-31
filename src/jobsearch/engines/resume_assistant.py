@@ -52,6 +52,40 @@ def _extract_json(text: str) -> str:
     return text[start:end + 1] if start != -1 and end != -1 else text
 
 
+#: Lead-in fragments a user wraps a bullet request in — stripped (repeatedly, from the front)
+#: so the deterministic draft is ABOUT the subject matter, not an echo of the meta-instruction
+#: ("one of the bullets should mention X" -> "X"). Order doesn't matter; the loop repeats.
+_BULLET_META_LEADINS = [
+    r"please|kindly|can you|could you|would you|i'?d like(?:\s+you)?(?:\s+to)?|"
+    r"i\s+want(?:\s+you)?(?:\s+to)?|i\s+need(?:\s+you)?(?:\s+to)?|let'?s|go\s+ahead\s+and",
+    r"make\s+sure|ensure|be\s+sure|it'?s\s+important|don'?t\s+forget",
+    r"add|write|create|include|give\s+me|make|draft|generate|put\s+in|insert|craft|compose",
+    r"at\s+least\s+one|one\s+of|a|an|one|another|the|some|each|every",
+    r"new|additional|extra|strong|good|great",
+    r"bullets?|bullet\s+points?|points?|lines?|items?|entries?",
+    r"should|shall|must|needs?\s+to|has\s+to|have\s+to|can|could|will|would|to",
+    r"mentions?|includes?|covers?|highlights?|showcases?|shows?|displays?|references?|"
+    r"notes?|address(?:es)?|calls?\s+out|speaks?\s+to|talks?\s+about|emphasi[sz]es?|"
+    r"focus(?:es)?\s+on|describes?|details?|says?|states?|conveys?|demonstrates?|"
+    r"reflects?|captures?|about|that|which|how|of|on|regarding|re|for",
+]
+_BULLET_META_RE = re.compile(
+    r"^\s*(?:" + "|".join(_BULLET_META_LEADINS) + r")\b[\s:,\-]*", re.I)
+
+
+def _bullet_subject(instruction: str) -> str:
+    """Strip meta-framing off a bullet request so a deterministic draft is ABOUT the subject,
+    not a literal echo. "one of the bullets need to mention 24x7 data centers and NOC
+    coordination" -> "24x7 data centers and NOC coordination". Returns "" if nothing is left."""
+    s = (instruction or "").strip()
+    for _ in range(12):  # peel lead-ins one at a time until stable (bounded)
+        nxt = _BULLET_META_RE.sub("", s, count=1).strip()
+        if nxt == s:
+            break
+        s = nxt
+    return s
+
+
 def _extract_json_array(text: str) -> str:
     """Pull a JSON array out of an LLM reply (strips ``` fences / prose around it)."""
     text = (text or "").strip()
@@ -1478,7 +1512,13 @@ class ResumeAssistant:
             if not nt:
                 return True
             for b in blocked:
-                if nt == b or nt in b or b in nt:
+                if not b:
+                    continue
+                if nt == b:
+                    return True
+                # Containment only when BOTH are substantial, so a tiny token (e.g. a 1-word
+                # résumé bullet) can't match everything via substring.
+                if len(b) >= 12 and len(nt) >= 12 and (nt in b or b in nt):
                     return True
                 if difflib.SequenceMatcher(None, nt, b).ratio() >= 0.85:
                     return True
@@ -1504,7 +1544,11 @@ class ResumeAssistant:
                 f"Draft {count} candidate résumé bullet points for the user to choose from, best "
                 "first. Each must be ONE line, start with a strong past-tense action verb, be "
                 "concise and achievement-oriented, and directly reflect ONLY the user's current "
-                "request. Where a "
+                "request. The request may be phrased as a META-instruction describing what a "
+                "bullet should contain (e.g. \"one of the bullets should mention X\", \"make sure "
+                "a bullet covers Y\") — extract the actual SUBJECT MATTER and write the bullet "
+                "about it; NEVER echo the framing itself (never output words like \"one of the "
+                "bullets\", \"should mention\", \"make sure\", \"I want a bullet\"). Where a "
                 "metric would strengthen it, use a [bracketed placeholder] such as [X]% or [N] — "
                 "NEVER invent a specific number, employer, tool, client, or title that isn't given. "
                 'Return ONLY a JSON array of objects: {"text": str, "claims": [str], "rationale": '
@@ -1547,11 +1591,10 @@ class ResumeAssistant:
         except Exception:  # noqa: BLE001 — deterministic fallback below
             pass
 
-        # Deterministic fallback: shape the input into one editable draft (no LLM).
-        base = raw or re.sub(
-            r"^\s*(please\s+)?(add|write|create|include|give me)\s+(a|an|one|another)?\s*"
-            r"bullet\s*(point)?\s*(that|about|showing|which|to)?\s*",
-            "", instruction, flags=re.I).strip()
+        # Deterministic fallback: shape the input into one editable draft (no LLM). Strip the
+        # meta-framing so the draft is ABOUT the subject, not a literal echo of the request
+        # ("one of the bullets should mention X" -> "X"), then take the first sentence.
+        base = raw or _bullet_subject(instruction)
         base = re.split(r"[.\n]", base)[0].strip().rstrip(".")[:200]
         if not base or _is_blocked(base):
             return []
