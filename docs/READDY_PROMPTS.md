@@ -12753,3 +12753,38 @@ work is a primary task, so it needs primary space.
 
 *(Frontend only — move the Your Bullets panel from the right rail to the main column under the résumé and give
 the cards full-width layout. No backend/API change.)*
+
+---
+
+## P417 — Correction to P416: move the BULLET LIST, not the Ask-AI input box
+
+**What went wrong:** P416 was applied to the **Ask-AI prompt input** (the "tell the AI what you want" text box) —
+that got moved. But the element that actually needs to move is the **"Your Bullets" list**: the panel that
+displays the generated bullet **cards in order**, which is STILL cramped in the right pane.
+
+**Name the two elements so they aren't confused:**
+- **Ask-AI input** = the single text box where the user types what they want. (Wherever it sits now is fine —
+  this prompt is not about it.)
+- **"Your Bullets" list** = the stacked, ordered list of result **cards**, each with the bullet text plus its
+  **Add to résumé** / placement / Edit / alternatives controls. **THIS is what must move.**
+
+**Do this (frontend, layout only — no API change):**
+1. **Move the "Your Bullets" card list into the MAIN column, directly beneath the résumé display** (under the
+   Ask-AI input, which produced it). Full content width. **Remove this list from the right pane** — it should no
+   longer render in the sidebar at all.
+2. Keep the cards in their current order; in the wider column each card shows its full text with no hard
+   wrapping, and every control (Add, placement picker per P411, Edit, alternatives) is on an uncluttered row with
+   no clipping or horizontal scroll.
+3. Flow reads top-to-bottom: **résumé → Ask-AI input → Your Bullets card list → Add into the résumé above.**
+   Adding a bullet still scrolls/highlights where it landed (P411).
+4. The right pane no longer holds the bullet list — use the freed space for secondary content (tips, score,
+   history) or let the main column widen; don't leave an empty stub.
+
+**Acceptance:**
+- The **ordered list of bullet cards** renders in the main column beneath the résumé — **not** in the right pane.
+- It is the card list that moved (the thing showing bullet content in order), not merely the Ask-AI input box.
+- Card text is fully readable and all controls are reachable without clipping/horizontal scroll; adding still
+  highlights the spot.
+
+*(Frontend only — corrects P416: the target is the "Your Bullets" result-card list, which must leave the right
+pane for the main column under the résumé. No backend/API change.)*
