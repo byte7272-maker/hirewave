@@ -12721,3 +12721,35 @@ scrolling through multiple nested frames to find. Saving an edit must be effortl
 
 *(Frontend only — editor layout + a sticky save bar wired to the existing `/resumes/{id}/versions` save. No
 backend change.)*
+
+---
+
+## P416 — Move "Your Bullets" out of the cramped right rail into the main column, under the résumé
+
+**Why:** The **"Your Bullets"** panel (the composed/edited bullet cards from the Ask-AI box) is squeezed into the
+narrow right sidebar — text wraps hard, the Add/placement controls are clipped, and it's awkward to use. Bullet
+work is a primary task, so it needs primary space.
+
+**Frontend (layout only, no API change):**
+1. **Relocate "Your Bullets" to the MAIN column, directly beneath the résumé display** — full content width,
+   same column as the résumé, so each card and its controls have room. Remove it from the right rail.
+2. **Readable cards.** In the wider space, each bullet card shows its full text without cramped wrapping, and its
+   actions — **Add to résumé**, the placement picker (section + top/bottom/after-line, per P411), Edit, and
+   alternatives — sit on one uncluttered row (or a clean two-line layout), all reachable without horizontal
+   scroll or clipping.
+3. **Natural flow with the résumé.** Put the section right under the résumé (and under the Ask-AI input that
+   produced it) so the flow reads top-to-bottom: résumé → Ask-AI box → Your Bullets → Add into the résumé above.
+   When a bullet is added, keep the existing scroll/highlight to where it landed (P411).
+4. **Right rail.** Use the freed right-rail space for lighter secondary content (tips, score, history) or let the
+   main column widen — don't leave an empty cramped stub.
+5. **Responsive.** On narrow/mobile widths the section stacks naturally in the main flow (it's already
+   full-width), not back into a pinched sidebar.
+
+**Acceptance:**
+- "Your Bullets" renders in the main column beneath the résumé, full width — not in the right sidebar.
+- Card text is fully readable and every control (Add, placement, Edit, alternatives) is reachable without
+  clipping or horizontal scroll.
+- Adding a bullet still places it and highlights the spot (P411).
+
+*(Frontend only — move the Your Bullets panel from the right rail to the main column under the résumé and give
+the cards full-width layout. No backend/API change.)*
